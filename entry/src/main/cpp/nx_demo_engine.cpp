@@ -54,3 +54,7 @@ static const NxEngineApi g_nxdemo_api = {
 extern "C" const NxEngineApi* nx_engine_get_api(void) {
     return &g_nxdemo_api;
 }
+
+extern "C" const char* nx_engine_ids(void) {
+    return "nxdemo";
+}
