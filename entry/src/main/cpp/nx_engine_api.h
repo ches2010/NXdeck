@@ -41,6 +41,8 @@ typedef struct NxEngineApi {
 
 /* The engine .so must export:
  *   const NxEngineApi* nx_engine_get_api(void);
+ * Optionally export (for engine routing):
+ *   const char* nx_engine_ids(void);   // comma-separated engine ids it serves
  */
 typedef const NxEngineApi* (*NxGetEngineApiFn)(void);
 
@@ -50,6 +52,7 @@ typedef const NxEngineApi* (*NxGetEngineApiFn)(void);
 #define NX_ERR_NO_ENGINE  (-2)
 #define NX_ERR_SURFACE    (-3)
 #define NX_ERR_ENGINE     (-4)
+#define NX_ERR_ENGINE_MATCH (-5)
 
 #ifdef __cplusplus
 }
