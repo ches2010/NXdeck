@@ -1,0 +1,81 @@
+# NXDeck
+
+**鸿蒙 7.0.0+ 的 Switch 原生移植游戏库**：用平台统一管理游戏库，库内安装、启动由兼容层引擎运行的游戏。
+
+> NXDeck 是「平台壳 + 引擎契约」：它负责游戏库、安装包管理、启动调度与画面窗口；
+> 真正把 Switch 游戏跑起来的，是一个独立的兼容层引擎（`libS2AEngine.so` / `libnxengine.so`），
+> 通过 `nx_engine_api.h` 定义的 C ABI 接入。**本仓库不含引擎、不含任何游戏内容、密钥或签名材料。**
+
+设计依据：`S2Arm-鸿蒙技术报告` 与 `NX2Harmony-技术报告`（见 `docs/` 与 `NXDeck-技术方案书.md`）。
+
+## 功能
+
+- **游戏库**：网格展示已安装游戏（图标、版本、占用），空库引导导入；
+- **安装**：通过系统文件选择器选择 `.nxpack` 安装包，解包校验后落入应用沙箱（见 `docs/PACK.md`）；
+- **运行**：XComponent 提供 OHNativeWindow，通过 N-API 把会话交给引擎（见 `docs/ENGINE.md`）；
+- **卸载**：删除游戏目录并更新索引；
+- **设置**：引擎状态、库占用、版本信息。
+
+## 工程结构
+
+```
+NXDeck/
+  AppScope/                     应用级配置与图标
+  entry/
+    src/main/ets/
+      entryability/EntryAbility.ets
+      model/                    Game / Engine 数据模型
+      service/
+        LibraryStore.ets        游戏库索引（files/library.json）
+        PackInstaller.ets       .nxpack 安装与卸载
+        NativeBridge.ets        N-API 桥
+      pages/
+        Index.ets               库 / 导入 / 设置 三页
+        Player.ets              运行页（XComponent）
+    src/main/cpp/
+      nx_engine_api.h           引擎契约（ABI v1）
+      nx_host.{h,cpp}           引擎装载与转发
+      napi_init.cpp             N-API 注册
+      types/libnxhost/          ArkTS 侧类型声明
+  hvigor/                       构建配置
+```
+
+## 构建与运行
+
+1. DevEco Studio 打开本目录（API 26 / HarmonyOS 7.0.0 SDK）；
+2. `hvigorw assembleHap` 或直接运行（真机：开启开发者模式与 USB 调试）；
+3. 用你自己的证书/Profile 签名后安装：
+   ```
+   hvigorw assembleHap
+   hdc install -r entry/build/default/outputs/default/entry-default-signed.hap
+   ```
+
+## 接入引擎（否则只能进 UI，不能运行游戏）
+
+- 引擎以独立 `.so` 提供并在启动时导出 `nx_engine_get_api()`；
+- 无引擎时，运行页返回 `NX_ERR_NO_ENGINE`，设置页显示「未接入」；
+- 两条已知接入路线见 `docs/ENGINE.md`。
+
+## 边界与合规
+
+- 不含游戏内容、密钥、固件、签名证书与任何游戏派生数据；
+- `.nxpack` 由用户在电脑上用自己的游戏文件与密钥生成，只留在用户本机；
+- 仅用于运行用户自己拥有的游戏备份；是否合法由用户自行判断。
+
+## License
+
+Apache-2.0
+
+
+## CI：自动构建未签名 HAP
+
+仓库内置 `.github/workflows/build-hap.yml`，在 GitHub Actions 上用**华为 Command Line Tools**构建**未签名** HAP：
+
+- 通过 `ErBWs/setup-ohos@v2` 下载并配置 HarmonyOS command-line-tools（镜像自华为官方包，含 `hvigorw` / `ohpm` / SDK）；
+- `ohpm install --all` 安装依赖；
+- `hvigorw ... assembleHap` 构建（工程未配置 signingConfigs，产物为 `entry-default-unsigned.hap`）；
+- 以 artifact 上传未签名 HAP。
+
+默认 SDK 版本 `26.0.1.450`（API 26）。如需换版本，在 `workflow_dispatch` 里填 `sdk_version`，或改 workflow 默认值（可用标签见 `ErBWs/ohos-sdk` releases）。
+
+> 未签名 HAP 只能用于测试/分析；安装到真机需要你用开发者证书自行签名（见 `docs/ENGINE.md` 与华为调试签名文档）。
