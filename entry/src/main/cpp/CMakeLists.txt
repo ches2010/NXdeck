@@ -32,3 +32,17 @@ target_include_directories(nxengine PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
 target_link_libraries(nxengine PUBLIC
     ${hilog-lib}
 )
+
+find_library(vulkan-lib vulkan)
+
+add_library(nxvkengine SHARED
+    nx_vk_engine.cpp
+)
+
+target_include_directories(nxvkengine PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+
+target_link_libraries(nxvkengine PUBLIC
+    ${vulkan-lib}
+    ${window-lib}
+    ${hilog-lib}
+)
