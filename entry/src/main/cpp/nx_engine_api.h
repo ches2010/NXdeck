@@ -44,6 +44,13 @@ typedef struct NxEngineApi {
  */
 typedef const NxEngineApi* (*NxGetEngineApiFn)(void);
 
+/* Session result codes (shared with the ArkTS side) */
+#define NX_OK             0
+#define NX_ERR_BAD_ARGS   (-1)
+#define NX_ERR_NO_ENGINE  (-2)
+#define NX_ERR_SURFACE    (-3)
+#define NX_ERR_ENGINE     (-4)
+
 #ifdef __cplusplus
 }
 #endif
