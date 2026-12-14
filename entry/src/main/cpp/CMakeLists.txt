@@ -22,3 +22,13 @@ target_link_libraries(nxhost PUBLIC
     ${window-lib}
     ${dl-lib}
 )
+
+add_library(nxengine SHARED
+    nx_demo_engine.cpp
+)
+
+target_include_directories(nxengine PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+
+target_link_libraries(nxengine PUBLIC
+    ${hilog-lib}
+)
