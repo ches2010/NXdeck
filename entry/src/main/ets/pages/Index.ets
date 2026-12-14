@@ -89,6 +89,18 @@ struct Index {
     }
   }
 
+  readVkLog(ctx: common.UIAbilityContext): string {
+    try {
+      const path = ctx.filesDir + '/logs/vk.log';
+      if (!fs.accessSync(path)) {
+        return '(no vk.log)';
+      }
+      return fs.readTextSync(path);
+    } catch (e) {
+      return '(read failed)';
+    }
+  }
+
   async exportDiag(): Promise<void> {
     try {
       const ctx = getContext(this) as common.UIAbilityContext;
@@ -103,6 +115,7 @@ struct Index {
         text += '  ' + g.titleId + ' ' + g.name + ' ' + g.version + ' engine=' + g.engine + '\n';
       }
       text += '\n--- log ---\n' + log;
+      text += '\n--- vk ---\n' + this.readVkLog(ctx);
       const dp = new picker.DocumentViewPicker();
       const opts = new picker.DocumentSaveOptions();
       opts.newFileNames = ['nxdeck-diag.txt'];

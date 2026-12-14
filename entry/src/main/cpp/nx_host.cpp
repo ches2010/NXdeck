@@ -122,5 +122,5 @@ void nx_stop() {
 }
 
 std::string nx_host_version() {
-    return "nxhost 0.4.0";
+    return "nxhost 0.5.1";
 }

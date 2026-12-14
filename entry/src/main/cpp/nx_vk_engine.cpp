@@ -3,6 +3,9 @@
 // pattern through Vulkan on the OHNativeWindow supplied by the host. It proves
 // the XComponent -> OHNativeWindow -> Vulkan surface path end to end on device.
 // It is NOT a Switch compatibility engine; swap in a real engine for games.
+//
+// Every stage is written to <files_root>/logs/vk.log so the in-app diagnostics
+// export can show exactly where the graphics path stopped on real hardware.
 #include "nx_engine_api.h"
 
 #include <hilog/log.h>
@@ -11,9 +14,15 @@
 #include <vulkan/vulkan_ohos.h>
 
 #include <atomic>
+#include <chrono>
 #include <cmath>
+#include <cstdarg>
+#include <cstdio>
 #include <cstring>
+#include <string>
+#include <sys/stat.h>
 #include <thread>
+#include <vector>
 
 static VkInstance g_inst = VK_NULL_HANDLE;
 static VkPhysicalDevice g_phys = VK_NULL_HANDLE;
@@ -23,47 +32,152 @@ static uint32_t g_qfam = 0;
 static VkSurfaceKHR g_surf = VK_NULL_HANDLE;
 static VkSwapchainKHR g_swap = VK_NULL_HANDLE;
 static VkRenderPass g_pass = VK_NULL_HANDLE;
+static VkCommandPool g_pool = VK_NULL_HANDLE;
+static VkSemaphore g_img_sem = VK_NULL_HANDLE;
+static VkSemaphore g_rnd_sem = VK_NULL_HANDLE;
 static std::vector<VkImageView> g_views;
 static std::vector<VkFramebuffer> g_fbs;
 static std::vector<VkCommandBuffer> g_cmds;
 static std::atomic<bool> g_run{false};
 static std::thread g_thread;
 static std::atomic<uint32_t> g_frame{0};
-static VkCommandPool g_pool = VK_NULL_HANDLE;
 static VkExtent2D g_extent = {0, 0};
+static VkFormat g_format = VK_FORMAT_B8G8R8A8_UNORM;
+static std::string g_log_path;
+
+static void vlog(const char* fmt, ...) {
+    char buf[512];
+    va_list ap;
+    va_start(ap, fmt);
+    vsnprintf(buf, sizeof(buf), fmt, ap);
+    va_end(ap);
+    OH_LOG_INFO(LOG_APP, "vkdemo: %{public}s", buf);
+    if (g_log_path.empty()) return;
+    FILE* f = fopen(g_log_path.c_str(), "a");
+    if (f == nullptr) return;
+    fprintf(f, "%s\n", buf);
+    fclose(f);
+}
+
+static const char* vk_result_name(VkResult r) {
+    switch (r) {
+        case VK_SUCCESS: return "OK";
+        case VK_NOT_READY: return "NOT_READY";
+        case VK_TIMEOUT: return "TIMEOUT";
+        case VK_ERROR_OUT_OF_HOST_MEMORY: return "OUT_OF_HOST_MEMORY";
+        case VK_ERROR_OUT_OF_DEVICE_MEMORY: return "OUT_OF_DEVICE_MEMORY";
+        case VK_ERROR_INITIALIZATION_FAILED: return "INITIALIZATION_FAILED";
+        case VK_ERROR_DEVICE_LOST: return "DEVICE_LOST";
+        case VK_ERROR_EXTENSION_NOT_PRESENT: return "EXTENSION_NOT_PRESENT";
+        case VK_ERROR_LAYER_NOT_PRESENT: return "LAYER_NOT_PRESENT";
+        case VK_ERROR_INCOMPATIBLE_DRIVER: return "INCOMPATIBLE_DRIVER";
+        case VK_ERROR_SURFACE_LOST_KHR: return "SURFACE_LOST";
+        case VK_ERROR_OUT_OF_DATE_KHR: return "OUT_OF_DATE";
+        default: return "OTHER";
+    }
+}
+
+static bool has_ext(const std::vector<VkExtensionProperties>& all, const char* name) {
+    for (const auto& e : all) {
+        if (strcmp(e.extensionName, name) == 0) return true;
+    }
+    return false;
+}
 
 static bool create_instance() {
+    uint32_t ec = 0;
+    vkEnumerateInstanceExtensionProperties(nullptr, &ec, nullptr);
+    std::vector<VkExtensionProperties> exts(ec);
+    if (ec > 0) {
+        vkEnumerateInstanceExtensionProperties(nullptr, &ec, exts.data());
+    }
+    std::vector<const char*> want;
+    if (has_ext(exts, VK_KHR_SURFACE_EXTENSION_NAME)) want.push_back(VK_KHR_SURFACE_EXTENSION_NAME);
+    if (has_ext(exts, VK_OHOS_SURFACE_EXTENSION_NAME)) want.push_back(VK_OHOS_SURFACE_EXTENSION_NAME);
+
     VkApplicationInfo app = {};
     app.sType = VK_STRUCTURE_TYPE_APPLICATION_INFO;
-    app.apiVersion = VK_MAKE_VERSION(1, 2, 0);
+    app.pApplicationName = "NXDeck vkdemo";
+    app.apiVersion = VK_API_VERSION_1_0;
     VkInstanceCreateInfo ci = {};
     ci.sType = VK_STRUCTURE_TYPE_INSTANCE_CREATE_INFO;
     ci.pApplicationInfo = &app;
-    return vkCreateInstance(&ci, nullptr, &g_inst) == VK_SUCCESS;
+    ci.enabledExtensionCount = (uint32_t)want.size();
+    ci.ppEnabledExtensionNames = want.empty() ? nullptr : want.data();
+
+    VkResult r = vkCreateInstance(&ci, nullptr, &g_inst);
+    vlog("stage=instance result=%s exts=%u khr_surface=%d ohos_surface=%d",
+         vk_result_name(r), (unsigned)want.size(),
+         has_ext(exts, VK_KHR_SURFACE_EXTENSION_NAME) ? 1 : 0,
+         has_ext(exts, VK_OHOS_SURFACE_EXTENSION_NAME) ? 1 : 0);
+    return r == VK_SUCCESS;
 }
 
-static bool create_device_and_queue() {
+static bool pick_physical_device() {
     uint32_t count = 0;
-    vkEnumeratePhysicalDevices(g_inst, &count, nullptr);
-    if (count == 0) return false;
+    VkResult r = vkEnumeratePhysicalDevices(g_inst, &count, nullptr);
+    if (r != VK_SUCCESS || count == 0) {
+        vlog("stage=enum_physical result=%s count=%u", vk_result_name(r), (unsigned)count);
+        return false;
+    }
     std::vector<VkPhysicalDevice> devs(count);
     vkEnumeratePhysicalDevices(g_inst, &count, devs.data());
     for (auto d : devs) {
-        uint32_t qcount = 0;
-        vkGetPhysicalDeviceQueueFamilyProperties(d, &qcount, nullptr);
-        if (qcount == 0) continue;
-        std::vector<VkQueueFamilyProperties> qprops(qcount);
-        vkGetPhysicalDeviceQueueFamilyProperties(d, &qcount, qprops.data());
-        for (uint32_t i = 0; i < qcount; ++i) {
-            if ((qprops[i].queueFlags & VK_QUEUE_GRAPHICS_BIT) != 0) {
-                g_phys = d;
-                g_qfam = i;
-                break;
-            }
+        VkPhysicalDeviceProperties props = {};
+        vkGetPhysicalDeviceProperties(d, &props);
+        uint32_t qc = 0;
+        vkGetPhysicalDeviceQueueFamilyProperties(d, &qc, nullptr);
+        if (qc == 0) continue;
+        std::vector<VkQueueFamilyProperties> qp(qc);
+        vkGetPhysicalDeviceQueueFamilyProperties(d, &qc, qp.data());
+        bool hasGfx = false;
+        for (uint32_t i = 0; i < qc; ++i) {
+            if ((qp[i].queueFlags & VK_QUEUE_GRAPHICS_BIT) != 0) { hasGfx = true; break; }
         }
-        if (g_phys != VK_NULL_HANDLE) break;
+        vlog("device=\"%s\" api=%u.%u.%u queues=%u graphics=%d",
+             props.deviceName, VK_VERSION_MAJOR(props.apiVersion),
+             VK_VERSION_MINOR(props.apiVersion), VK_VERSION_PATCH(props.apiVersion),
+             (unsigned)qc, hasGfx ? 1 : 0);
+        if (hasGfx) {
+            g_phys = d;
+            return true;
+        }
     }
-    if (g_phys == VK_NULL_HANDLE) return false;
+    vlog("stage=pick_device none with graphics queue");
+    return false;
+}
+
+static int create_device_with_surface() {
+    uint32_t qc = 0;
+    vkGetPhysicalDeviceQueueFamilyProperties(g_phys, &qc, nullptr);
+    std::vector<VkQueueFamilyProperties> qp(qc);
+    vkGetPhysicalDeviceQueueFamilyProperties(g_phys, &qc, qp.data());
+    int chosen = -1;
+    for (uint32_t i = 0; i < qc; ++i) {
+        if ((qp[i].queueFlags & VK_QUEUE_GRAPHICS_BIT) == 0) continue;
+        VkBool32 present = VK_FALSE;
+        VkResult pr = vkGetPhysicalDeviceSurfaceSupportKHR(g_phys, i, g_surf, &present);
+        vlog("queue_family=%u graphics=1 present=%d result=%s", i,
+             present == VK_TRUE ? 1 : 0, vk_result_name(pr));
+        if (pr == VK_SUCCESS && present == VK_TRUE) { chosen = (int)i; break; }
+    }
+    if (chosen < 0) {
+        vlog("stage=queue_family no present-capable graphics family");
+        return NX_ERR_ENGINE;
+    }
+    g_qfam = (uint32_t)chosen;
+
+    uint32_t ec = 0;
+    vkEnumerateDeviceExtensionProperties(g_phys, nullptr, &ec, nullptr);
+    std::vector<VkExtensionProperties> exts(ec);
+    if (ec > 0) vkEnumerateDeviceExtensionProperties(g_phys, nullptr, &ec, exts.data());
+    std::vector<const char*> want;
+    if (has_ext(exts, VK_KHR_SWAPCHAIN_EXTENSION_NAME)) {
+        want.push_back(VK_KHR_SWAPCHAIN_EXTENSION_NAME);
+    }
+    vlog("device_exts=%u swapchain=%d", (unsigned)ec,
+         want.empty() ? 0 : 1);
+
     float prio = 1.0f;
     VkDeviceQueueCreateInfo qci = {};
     qci.sType = VK_STRUCTURE_TYPE_DEVICE_QUEUE_CREATE_INFO;
@@ -74,91 +188,129 @@ static bool create_device_and_queue() {
     dci.sType = VK_STRUCTURE_TYPE_DEVICE_CREATE_INFO;
     dci.queueCreateInfoCount = 1;
     dci.pQueueCreateInfos = &qci;
-    return vkCreateDevice(g_phys, &dci, nullptr, &g_dev) == VK_SUCCESS;
+    dci.enabledExtensionCount = (uint32_t)want.size();
+    dci.ppEnabledExtensionNames = want.empty() ? nullptr : want.data();
+    VkResult r = vkCreateDevice(g_phys, &dci, nullptr, &g_dev);
+    vlog("stage=device result=%s", vk_result_name(r));
+    if (r != VK_SUCCESS) return NX_ERR_ENGINE;
+    vkGetDeviceQueue(g_dev, g_qfam, 0, &g_queue);
+    return NX_OK;
 }
 
-static void destroy_session() {
-    g_run = false;
-    if (g_thread.joinable()) g_thread.join();
-    if (g_dev == VK_NULL_HANDLE) return;
-    if (g_pool != VK_NULL_HANDLE) { vkDestroyCommandPool(g_dev, g_pool, nullptr); g_pool = VK_NULL_HANDLE; }
-    for (auto fb : g_fbs) vkDestroyFramebuffer(g_dev, fb, nullptr);
-    for (auto v : g_views) vkDestroyImageView(g_dev, v, nullptr);
-    if (g_pass != VK_NULL_HANDLE) vkDestroyRenderPass(g_dev, g_pass, nullptr);
-    if (g_swap != VK_NULL_HANDLE) vkDestroySwapchainKHR(g_dev, g_swap, nullptr);
-    g_fbs.clear(); g_views.clear(); g_cmds.clear();
-    g_pass = VK_NULL_HANDLE; g_swap = VK_NULL_HANDLE;
+static int vk_init(const NxEngineConfig* config) {
+    if (config != nullptr && config->files_root != nullptr) {
+        std::string dir = std::string(config->files_root) + "/logs";
+        ::mkdir(dir.c_str(), 0755);
+        g_log_path = dir + "/vk.log";
+    }
+    vlog("init abi=%u", config != nullptr ? config->abi_version : 0u);
+    if (!create_instance()) return NX_ERR_ENGINE;
+    if (!pick_physical_device()) return NX_ERR_ENGINE;
+    return NX_OK;
 }
 
-static int vk_start(void* native_window) {
-    OHNativeWindow* win = (OHNativeWindow*)native_window;
-    if (win == nullptr) return NX_ERR_SURFACE;
-    // Surface size comes from swapchain capabilities; keep a sane fallback.
-    uint32_t w = 1280;
-    uint32_t h = 720;
+static int build_swapchain(OHNativeWindow* win) {
+    int32_t winW = 0;
+    int32_t winH = 0;
+    int gb = OH_NativeWindow_NativeWindowHandleOpt(win, GET_BUFFER_GEOMETRY, &winW, &winH);
 
     VkSurfaceCreateInfoOHOS sci = {};
     sci.sType = VK_STRUCTURE_TYPE_SURFACE_CREATE_INFO_OHOS;
     sci.window = win;
-    if (vkCreateSurfaceOHOS(g_inst, &sci, nullptr, &g_surf) != VK_SUCCESS) {
-        OH_LOG_ERROR(LOG_APP, "vkdemo: create surface failed");
-        return NX_ERR_SURFACE;
-    }
+    VkResult r = vkCreateSurfaceOHOS(g_inst, &sci, nullptr, &g_surf);
+    vlog("stage=surface result=%s geometry=%dx%d (rc=%d)", vk_result_name(r),
+         (int)winW, (int)winH, gb);
+    if (r != VK_SUCCESS) return NX_ERR_SURFACE;
 
-    VkBool32 present = VK_FALSE;
-    vkGetPhysicalDeviceSurfaceSupportKHR(g_phys, g_qfam, g_surf, &present);
-    if (present != VK_TRUE) {
-        OH_LOG_ERROR(LOG_APP, "vkdemo: no present support");
+    int rc = create_device_with_surface();
+    if (rc != NX_OK) return rc;
+
+    VkSurfaceCapabilitiesKHR caps = {};
+    r = vkGetPhysicalDeviceSurfaceCapabilitiesKHR(g_phys, g_surf, &caps);
+    vlog("stage=caps result=%s min=%u max=%u extent=%ux%u", vk_result_name(r),
+         (unsigned)caps.minImageCount, (unsigned)caps.maxImageCount,
+         (unsigned)caps.currentExtent.width, (unsigned)caps.currentExtent.height);
+    if (r != VK_SUCCESS) return NX_ERR_ENGINE;
+
+    uint32_t fmtCount = 0;
+    r = vkGetPhysicalDeviceSurfaceFormatsKHR(g_phys, g_surf, &fmtCount, nullptr);
+    if (r != VK_SUCCESS || fmtCount == 0) {
+        vlog("stage=formats result=%s count=%u", vk_result_name(r), (unsigned)fmtCount);
         return NX_ERR_ENGINE;
     }
-    VkSurfaceCapabilitiesKHR caps = {};
-    vkGetPhysicalDeviceSurfaceCapabilitiesKHR(g_phys, g_surf, &caps);
-    uint32_t fmtCount = 0;
-    vkGetPhysicalDeviceSurfaceFormatsKHR(g_phys, g_surf, &fmtCount, nullptr);
-    if (fmtCount == 0) return NX_ERR_ENGINE;
     std::vector<VkSurfaceFormatKHR> fmts(fmtCount);
     vkGetPhysicalDeviceSurfaceFormatsKHR(g_phys, g_surf, &fmtCount, fmts.data());
+    g_format = fmts[0].format == VK_FORMAT_UNDEFINED ? VK_FORMAT_B8G8R8A8_UNORM : fmts[0].format;
+    VkColorSpaceKHR space = fmts[0].format == VK_FORMAT_UNDEFINED
+                                ? VK_COLOR_SPACE_SRGB_NONLINEAR_KHR
+                                : fmts[0].colorSpace;
+    vlog("stage=formats count=%u format=%d colorspace=%d", (unsigned)fmtCount,
+         (int)g_format, (int)space);
 
     VkExtent2D extent = caps.currentExtent;
-    if (extent.width == 0xFFFFFFFFu) { extent.width = w; extent.height = h; }
+    if (extent.width == 0xFFFFFFFFu || extent.width == 0 || extent.height == 0) {
+        extent.width = winW > 0 ? (uint32_t)winW : 720u;
+        extent.height = winH > 0 ? (uint32_t)winH : 1280u;
+    }
     g_extent = extent;
 
+    uint32_t imgCountWanted = caps.minImageCount + 1;
+    if (caps.maxImageCount > 0 && imgCountWanted > caps.maxImageCount) {
+        imgCountWanted = caps.maxImageCount;
+    }
+    VkCompositeAlphaFlagBitsKHR alpha = VK_COMPOSITE_ALPHA_OPAQUE_BIT_KHR;
+    if ((caps.supportedCompositeAlpha & VK_COMPOSITE_ALPHA_OPAQUE_BIT_KHR) == 0) {
+        alpha = VK_COMPOSITE_ALPHA_INHERIT_BIT_KHR;
+    }
     VkSwapchainCreateInfoKHR swci = {};
     swci.sType = VK_STRUCTURE_TYPE_SWAPCHAIN_CREATE_INFO_KHR;
     swci.surface = g_surf;
-    swci.minImageCount = 2;
-    swci.imageFormat = fmts[0].format;
-    swci.imageColorSpace = fmts[0].colorSpace;
+    swci.minImageCount = imgCountWanted;
+    swci.imageFormat = g_format;
+    swci.imageColorSpace = space;
     swci.imageExtent = extent;
     swci.imageArrayLayers = 1;
     swci.imageUsage = VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT;
     swci.imageSharingMode = VK_SHARING_MODE_EXCLUSIVE;
-    swci.queueFamilyIndexCount = 1;
-    swci.pQueueFamilyIndices = &g_qfam;
     swci.preTransform = caps.currentTransform;
-    swci.compositeAlpha = VK_COMPOSITE_ALPHA_OPAQUE_BIT_KHR;
+    swci.compositeAlpha = alpha;
     swci.presentMode = VK_PRESENT_MODE_FIFO_KHR;
     swci.clipped = VK_TRUE;
-    if (vkCreateSwapchainKHR(g_dev, &swci, nullptr, &g_swap) != VK_SUCCESS) {
-        OH_LOG_ERROR(LOG_APP, "vkdemo: create swapchain failed");
-        return NX_ERR_ENGINE;
-    }
+    swci.oldSwapchain = VK_NULL_HANDLE;
+    r = vkCreateSwapchainKHR(g_dev, &swci, nullptr, &g_swap);
+    vlog("stage=swapchain result=%s extent=%ux%u", vk_result_name(r),
+         (unsigned)extent.width, (unsigned)extent.height);
+    if (r != VK_SUCCESS) return NX_ERR_ENGINE;
+
     uint32_t imgCount = 0;
     vkGetSwapchainImagesKHR(g_dev, g_swap, &imgCount, nullptr);
     std::vector<VkImage> imgs(imgCount);
     vkGetSwapchainImagesKHR(g_dev, g_swap, &imgCount, imgs.data());
-    g_views.resize(imgCount);
+    vlog("stage=swapchain_images count=%u", (unsigned)imgCount);
+    if (imgCount == 0) return NX_ERR_ENGINE;
+
+    g_views.resize(imgCount, VK_NULL_HANDLE);
     for (uint32_t i = 0; i < imgCount; ++i) {
         VkImageViewCreateInfo vci = {};
         vci.sType = VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO;
         vci.image = imgs[i];
         vci.viewType = VK_IMAGE_VIEW_TYPE_2D;
-        vci.format = fmts[0].format;
+        vci.format = g_format;
+        vci.components = {VK_COMPONENT_SWIZZLE_IDENTITY, VK_COMPONENT_SWIZZLE_IDENTITY,
+                          VK_COMPONENT_SWIZZLE_IDENTITY, VK_COMPONENT_SWIZZLE_IDENTITY};
         vci.subresourceRange = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1};
-        if (vkCreateImageView(g_dev, &vci, nullptr, &g_views[i]) != VK_SUCCESS) return NX_ERR_ENGINE;
+        r = vkCreateImageView(g_dev, &vci, nullptr, &g_views[i]);
+        if (r != VK_SUCCESS) {
+            vlog("stage=image_view i=%u result=%s", i, vk_result_name(r));
+            return NX_ERR_ENGINE;
+        }
     }
+    return NX_OK;
+}
+
+static int build_render_targets() {
     VkAttachmentDescription ad = {};
-    ad.format = fmts[0].format;
+    ad.format = g_format;
     ad.samples = VK_SAMPLE_COUNT_1_BIT;
     ad.loadOp = VK_ATTACHMENT_LOAD_OP_CLEAR;
     ad.storeOp = VK_ATTACHMENT_STORE_OP_STORE;
@@ -178,6 +330,7 @@ static int vk_start(void* native_window) {
     dep.dstSubpass = 0;
     dep.srcStageMask = VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT;
     dep.dstStageMask = VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT;
+    dep.srcAccessMask = 0;
     dep.dstAccessMask = VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT;
     VkRenderPassCreateInfo rpci = {};
     rpci.sType = VK_STRUCTURE_TYPE_RENDER_PASS_CREATE_INFO;
@@ -187,54 +340,79 @@ static int vk_start(void* native_window) {
     rpci.pSubpasses = &sub;
     rpci.dependencyCount = 1;
     rpci.pDependencies = &dep;
-    if (vkCreateRenderPass(g_dev, &rpci, nullptr, &g_pass) != VK_SUCCESS) return NX_ERR_ENGINE;
+    VkResult r = vkCreateRenderPass(g_dev, &rpci, nullptr, &g_pass);
+    vlog("stage=render_pass result=%s", vk_result_name(r));
+    if (r != VK_SUCCESS) return NX_ERR_ENGINE;
 
-    g_fbs.resize(imgCount);
-    for (uint32_t i = 0; i < imgCount; ++i) {
+    g_fbs.assign(g_views.size(), VK_NULL_HANDLE);
+    for (size_t i = 0; i < g_views.size(); ++i) {
         VkFramebufferCreateInfo fci = {};
         fci.sType = VK_STRUCTURE_TYPE_FRAMEBUFFER_CREATE_INFO;
         fci.renderPass = g_pass;
         fci.attachmentCount = 1;
         fci.pAttachments = &g_views[i];
-        fci.width = extent.width;
-        fci.height = extent.height;
+        fci.width = g_extent.width;
+        fci.height = g_extent.height;
         fci.layers = 1;
-        if (vkCreateFramebuffer(g_dev, &fci, nullptr, &g_fbs[i]) != VK_SUCCESS) return NX_ERR_ENGINE;
+        r = vkCreateFramebuffer(g_dev, &fci, nullptr, &g_fbs[i]);
+        if (r != VK_SUCCESS) {
+            vlog("stage=framebuffer i=%u result=%s", (unsigned)i, vk_result_name(r));
+            return NX_ERR_ENGINE;
+        }
     }
+
     VkCommandPoolCreateInfo cpci = {};
     cpci.sType = VK_STRUCTURE_TYPE_COMMAND_POOL_CREATE_INFO;
     cpci.queueFamilyIndex = g_qfam;
     cpci.flags = VK_COMMAND_POOL_CREATE_RESET_COMMAND_BUFFER_BIT;
-    if (vkCreateCommandPool(g_dev, &cpci, nullptr, &g_pool) != VK_SUCCESS) {
-        return NX_ERR_ENGINE;
-    }
-    g_cmds.resize(imgCount);
-    for (uint32_t i = 0; i < imgCount; ++i) {
-        VkCommandBufferAllocateInfo ai = {};
-        ai.sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_ALLOCATE_INFO;
-        ai.commandPool = g_pool;
-        ai.level = VK_COMMAND_BUFFER_LEVEL_PRIMARY;
-        ai.commandBufferCount = 1;
-        if (vkAllocateCommandBuffers(g_dev, &ai, &g_cmds[i]) != VK_SUCCESS) {
-            return NX_ERR_ENGINE;
-        }
-    }
-    return 0;
+    r = vkCreateCommandPool(g_dev, &cpci, nullptr, &g_pool);
+    vlog("stage=command_pool result=%s", vk_result_name(r));
+    if (r != VK_SUCCESS) return NX_ERR_ENGINE;
+
+    g_cmds.assign(g_views.size(), VK_NULL_HANDLE);
+    VkCommandBufferAllocateInfo ai = {};
+    ai.sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_ALLOCATE_INFO;
+    ai.commandPool = g_pool;
+    ai.level = VK_COMMAND_BUFFER_LEVEL_PRIMARY;
+    ai.commandBufferCount = (uint32_t)g_cmds.size();
+    r = vkAllocateCommandBuffers(g_dev, &ai, g_cmds.data());
+    vlog("stage=command_buffers count=%u result=%s", (unsigned)g_cmds.size(), vk_result_name(r));
+    if (r != VK_SUCCESS) return NX_ERR_ENGINE;
+
+    VkSemaphoreCreateInfo semci = {};
+    semci.sType = VK_STRUCTURE_TYPE_SEMAPHORE_CREATE_INFO;
+    r = vkCreateSemaphore(g_dev, &semci, nullptr, &g_img_sem);
+    if (r == VK_SUCCESS) r = vkCreateSemaphore(g_dev, &semci, nullptr, &g_rnd_sem);
+    vlog("stage=semaphores result=%s", vk_result_name(r));
+    if (r != VK_SUCCESS) return NX_ERR_ENGINE;
+    return NX_OK;
 }
 
 static void render_loop() {
+    uint32_t frames = 0;
     while (g_run.load()) {
         uint32_t idx = 0;
-        if (vkAcquireNextImageKHR(g_dev, g_swap, 1000000000ull, VK_NULL_HANDLE, VK_NULL_HANDLE, &idx) != VK_SUCCESS) {
+        VkResult ar = vkAcquireNextImageKHR(g_dev, g_swap, 200000000ull, g_img_sem,
+                                            VK_NULL_HANDLE, &idx);
+        if (ar == VK_ERROR_OUT_OF_DATE_KHR || ar == VK_ERROR_SURFACE_LOST_KHR) {
+            vlog("render acquire=%s stop", vk_result_name(ar));
+            break;
+        }
+        if (ar != VK_SUCCESS || idx >= g_cmds.size()) {
             std::this_thread::sleep_for(std::chrono::milliseconds(16));
             continue;
         }
         float t = (float)(g_frame.load() % 240) / 240.0f;
-        float r = 0.5f + 0.5f * sinf(t * 6.28318f);
-        float g = 0.5f + 0.5f * sinf(t * 6.28318f + 2.0944f);
-        float b = 0.5f + 0.5f * sinf(t * 6.28318f + 4.18879f);
+        float cr = 0.5f + 0.5f * sinf(t * 6.28318f);
+        float cg = 0.5f + 0.5f * sinf(t * 6.28318f + 2.0944f);
+        float cb = 0.5f + 0.5f * sinf(t * 6.28318f + 4.18879f);
         VkClearValue cv = {};
-        cv.color.float32[0] = r; cv.color.float32[1] = g; cv.color.float32[2] = b; cv.color.float32[3] = 1.0f;
+        cv.color.float32[0] = cr;
+        cv.color.float32[1] = cg;
+        cv.color.float32[2] = cb;
+        cv.color.float32[3] = 1.0f;
+
+        vkResetCommandBuffer(g_cmds[idx], 0);
         VkCommandBufferBeginInfo bbi = {};
         bbi.sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO;
         vkBeginCommandBuffer(g_cmds[idx], &bbi);
@@ -242,59 +420,129 @@ static void render_loop() {
         rpb.sType = VK_STRUCTURE_TYPE_RENDER_PASS_BEGIN_INFO;
         rpb.renderPass = g_pass;
         rpb.framebuffer = g_fbs[idx];
-        rpb.renderArea = { {0, 0}, {g_extent.width, g_extent.height} };
+        rpb.renderArea.offset = {0, 0};
+        rpb.renderArea.extent = g_extent;
         rpb.clearValueCount = 1;
         rpb.pClearValues = &cv;
         vkCmdBeginRenderPass(g_cmds[idx], &rpb, VK_SUBPASS_CONTENTS_INLINE);
         vkCmdEndRenderPass(g_cmds[idx]);
         vkEndCommandBuffer(g_cmds[idx]);
+
+        VkPipelineStageFlags waitStage = VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT;
         VkSubmitInfo si = {};
         si.sType = VK_STRUCTURE_TYPE_SUBMIT_INFO;
+        si.waitSemaphoreCount = 1;
+        si.pWaitSemaphores = &g_img_sem;
+        si.pWaitDstStageMask = &waitStage;
         si.commandBufferCount = 1;
         si.pCommandBuffers = &g_cmds[idx];
-        vkQueueSubmit(g_queue, 1, &si, VK_NULL_HANDLE);
+        si.signalSemaphoreCount = 1;
+        si.pSignalSemaphores = &g_rnd_sem;
+        VkResult sr = vkQueueSubmit(g_queue, 1, &si, VK_NULL_HANDLE);
+        if (sr != VK_SUCCESS) {
+            vlog("render submit=%s stop", vk_result_name(sr));
+            break;
+        }
         VkPresentInfoKHR pi = {};
         pi.sType = VK_STRUCTURE_TYPE_PRESENT_INFO_KHR;
+        pi.waitSemaphoreCount = 1;
+        pi.pWaitSemaphores = &g_rnd_sem;
         pi.swapchainCount = 1;
         pi.pSwapchains = &g_swap;
         pi.pImageIndices = &idx;
-        vkQueuePresentKHR(g_queue, &pi);
+        VkResult pr = vkQueuePresentKHR(g_queue, &pi);
+        if (pr == VK_ERROR_OUT_OF_DATE_KHR || pr == VK_ERROR_SURFACE_LOST_KHR) {
+            vlog("render present=%s stop", vk_result_name(pr));
+            break;
+        }
         vkQueueWaitIdle(g_queue);
         g_frame.fetch_add(1);
+        frames++;
+        if (frames == 1) {
+            vlog("render first_frame ok extent=%ux%u format=%d",
+                 (unsigned)g_extent.width, (unsigned)g_extent.height, (int)g_format);
+        }
         std::this_thread::sleep_for(std::chrono::milliseconds(33));
+    }
+    vlog("render loop exit frames=%u", frames);
+}
+
+static void destroy_session() {
+    bool running = g_run.exchange(false);
+    if (g_thread.joinable()) g_thread.join();
+    if (g_dev == VK_NULL_HANDLE) return;
+    vkDeviceWaitIdle(g_dev);
+    if (g_pool != VK_NULL_HANDLE) {
+        vkDestroyCommandPool(g_dev, g_pool, nullptr);
+        g_pool = VK_NULL_HANDLE;
+    }
+    for (auto fb : g_fbs) {
+        if (fb != VK_NULL_HANDLE) vkDestroyFramebuffer(g_dev, fb, nullptr);
+    }
+    for (auto v : g_views) {
+        if (v != VK_NULL_HANDLE) vkDestroyImageView(g_dev, v, nullptr);
+    }
+    if (g_pass != VK_NULL_HANDLE) { vkDestroyRenderPass(g_dev, g_pass, nullptr); g_pass = VK_NULL_HANDLE; }
+    if (g_rnd_sem != VK_NULL_HANDLE) { vkDestroySemaphore(g_dev, g_rnd_sem, nullptr); g_rnd_sem = VK_NULL_HANDLE; }
+    if (g_img_sem != VK_NULL_HANDLE) { vkDestroySemaphore(g_dev, g_img_sem, nullptr); g_img_sem = VK_NULL_HANDLE; }
+    if (g_swap != VK_NULL_HANDLE) { vkDestroySwapchainKHR(g_dev, g_swap, nullptr); g_swap = VK_NULL_HANDLE; }
+    g_fbs.clear();
+    g_views.clear();
+    g_cmds.clear();
+    if (g_surf != VK_NULL_HANDLE) { vkDestroySurfaceKHR(g_inst, g_surf, nullptr); g_surf = VK_NULL_HANDLE; }
+    if (running) vlog("session stopped");
+}
+
+static void destroy_device() {
+    if (g_dev != VK_NULL_HANDLE) {
+        vkDestroyDevice(g_dev, nullptr);
+        g_dev = VK_NULL_HANDLE;
+        g_queue = VK_NULL_HANDLE;
     }
 }
 
-static int vk_init(const NxEngineConfig* config) {
-    (void)config;
-    if (!create_instance()) return NX_ERR_ENGINE;
-    if (!create_device_and_queue()) return NX_ERR_ENGINE;
-    vkGetDeviceQueue(g_dev, g_qfam, 0, &g_queue);
-    return 0;
-}
-
 static int vk_session_start(const NxSessionConfig* session, void* native_window) {
-    (void)session;
-    int rc = vk_start(native_window);
-    if (rc != 0) return rc;
+    OHNativeWindow* win = (OHNativeWindow*)native_window;
+    vlog("session start title=%s window=%p",
+         session != nullptr && session->title_id != nullptr ? session->title_id : "?", win);
+    if (win == nullptr) return NX_ERR_SURFACE;
+    destroy_session();
+    destroy_device();
+
+    int rc = build_swapchain(win);
+    if (rc == NX_OK) rc = build_render_targets();
+    if (rc != NX_OK) {
+        vlog("session start failed rc=%d", rc);
+        destroy_session();
+        destroy_device();
+        return rc;
+    }
     g_run = true;
+    g_frame = 0;
     g_thread = std::thread(render_loop);
-    return 0;
+    vlog("session started");
+    return NX_OK;
 }
 
 static int vk_session_stop(void) {
     destroy_session();
-    return 0;
+    destroy_device();
+    return NX_OK;
 }
 
 static void vk_shutdown(void) {
     destroy_session();
-    if (g_dev != VK_NULL_HANDLE) { vkDestroyDevice(g_dev, nullptr); g_dev = VK_NULL_HANDLE; }
-    if (g_inst != VK_NULL_HANDLE) { vkDestroyInstance(g_inst, nullptr); g_inst = VK_NULL_HANDLE; }
+    destroy_device();
+    if (g_inst != VK_NULL_HANDLE) {
+        vkDestroyInstance(g_inst, nullptr);
+        g_inst = VK_NULL_HANDLE;
+    }
+    g_phys = VK_NULL_HANDLE;
+    vlog("shutdown");
 }
 
 static const char* vk_version(void) {
-    return "vkdemo 0.5.0";
+    return "vkdemo 0.6.0";
 }
 
 static const NxEngineApi g_vk_api = {

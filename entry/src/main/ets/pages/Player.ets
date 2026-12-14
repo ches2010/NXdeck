@@ -43,6 +43,10 @@ struct Player {
         this.message = '未检测到兼容层引擎（libS2AEngine.so）';
       } else if (code === -3) {
         this.message = '无法获取画面窗口';
+      } else if (code === -5) {
+        this.message = '没有匹配 engine=' + this.engineId + ' 的引擎';
+      } else if (code === -4) {
+        this.message = '引擎图形初始化失败（导出诊断看 vk 段）';
       } else {
         this.message = '启动失败（' + code + '）';
       }
