@@ -22,7 +22,8 @@ static std::string g_cache_root;
 
 static const char* kCandidates[] = {
     "libS2AEngine.so",
-    "libnxengine.so"
+    "libnxengine.so",
+    "libnxvkengine.so"
 };
 
 static const NxEngineApi* resolve_engine(const char* engine_id) {
