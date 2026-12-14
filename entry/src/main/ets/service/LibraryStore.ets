@@ -39,7 +39,13 @@ export class LibraryStore {
 
   private save(): void {
     try {
-      fs.writeTextSync(this.filePath, JSON.stringify(this.games));
+      const file = fs.openSync(this.filePath,
+        fs.OpenMode.CREATE | fs.OpenMode.WRITE_ONLY | fs.OpenMode.TRUNC);
+      try {
+        fs.writeSync(file.fd, JSON.stringify(this.games));
+      } finally {
+        fs.closeSync(file);
+      }
     } catch (e) {
       // keep the in-memory list usable even if persistence fails
     }
