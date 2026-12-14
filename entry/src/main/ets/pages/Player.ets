@@ -2,6 +2,7 @@ import { router } from '@kit.ArkUI';
 import { common } from '@kit.AbilityKit';
 import { NativeBridge } from '../service/NativeBridge';
 import { LibraryStore } from '../service/LibraryStore';
+import { DeckLog } from '../service/DeckLog';
 
 @Entry
 @Component
@@ -28,6 +29,8 @@ struct Player {
     try {
       const surfaceId = this.controller.getXComponentSurfaceId();
       const code = NativeBridge.start(this.titleId, surfaceId);
+      DeckLog.append(getContext(this) as common.UIAbilityContext,
+        'launch ' + this.titleId + ' code=' + code);
       if (code === 0) {
         this.running = true;
         this.message = '';
