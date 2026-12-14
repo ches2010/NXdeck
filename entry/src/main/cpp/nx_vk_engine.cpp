@@ -93,9 +93,9 @@ static void destroy_session() {
 static int vk_start(void* native_window) {
     OHNativeWindow* win = (OHNativeWindow*)native_window;
     if (win == nullptr) return NX_ERR_SURFACE;
-    uint32_t w = (uint32_t)OH_NativeWindow_GetNativeWindowWidth(win);
-    uint32_t h = (uint32_t)OH_NativeWindow_GetNativeWindowHeight(win);
-    if (w == 0 || h == 0) { w = 1280; h = 720; }
+    // Surface size comes from swapchain capabilities; keep a sane fallback.
+    uint32_t w = 1280;
+    uint32_t h = 720;
 
     VkSurfaceCreateInfoOHOS sci = {};
     sci.sType = VK_STRUCTURE_TYPE_SURFACE_CREATE_INFO_OHOS;
