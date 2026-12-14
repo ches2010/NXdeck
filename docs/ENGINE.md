@@ -78,3 +78,15 @@ typedef struct NxEngineApi {
 | -3 | 无法从 surfaceId 创建 OHNativeWindow |
 | -4 | 引擎 init/start 失败（NX_ERR_ENGINE） |
 | -9 | ArkTS 调用异常 |
+
+## 参考演示引擎（libnxengine.so）
+
+为在没有真实兼容层引擎时也能走通「宿主 → 引擎」全链路，仓库内置一个参考演示引擎
+`entry/src/main/cpp/nx_demo_engine.cpp`，编译为 `libnxengine.so`：
+
+- 实现 `nx_engine_get_api()`，返回 ABI v1 的 `NxEngineApi`（init/start/stop/shutdown/version）；
+- `start()` 只记录 title_id 并返回成功，**不渲染任何画面、不含任何游戏代码**；
+- 宿主按 `libS2AEngine.so` → `libnxengine.so` 的顺序装载，真实引擎就绪后优先使用真实引擎。
+
+用途：在真机上验证 M2 的生命周期（安装 → 启动会话 → 停止 → 卸载）与 NAPI/XComponent 链路；
+它不是可玩游戏引擎。替换为真实引擎的方法见上文「两条接入路线」。
