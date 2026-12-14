@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
-// Host: locates the compatibility engine, validates its ABI and forwards
-// session control. With no engine present the shell still builds and runs,
-// reporting NX_ERR_NO_ENGINE to the UI.
+// Host: locates the compatibility engine (with optional per-engine routing),
+// validates its ABI and forwards session control. With no engine present the
+// shell still builds and runs, reporting NX_ERR_NO_ENGINE / NX_ERR_ENGINE_MATCH.
 #include "nx_host.h"
 
 #include <dlfcn.h>
@@ -15,48 +15,48 @@
 
 #include "nx_engine_api.h"
 
-#define LOG_DOMAIN 0x0000
-#define LOG_TAG "NXDeck"
-
 static const NxEngineApi* g_api = nullptr;
-static bool g_tried = false;
+static std::string g_engine_name;
 static std::string g_files_root;
 static std::string g_cache_root;
-static std::string g_engine_name;
 
 static const char* kCandidates[] = {
     "libS2AEngine.so",
     "libnxengine.so"
 };
 
-static void tryLoadEngine() {
-    if (g_tried) {
-        return;
-    }
-    g_tried = true;
+static const NxEngineApi* resolve_engine(const char* engine_id) {
     for (const char* name : kCandidates) {
         void* handle = dlopen(name, RTLD_NOW | RTLD_LOCAL);
         if (handle == nullptr) {
-            OH_LOG_INFO(LOG_APP, "engine %{public}s not loadable: %{public}s", name, dlerror());
             continue;
         }
         NxGetEngineApiFn getApi = reinterpret_cast<NxGetEngineApiFn>(dlsym(handle, "nx_engine_get_api"));
         if (getApi == nullptr) {
-            OH_LOG_WARN(LOG_APP, "engine %{public}s lacks nx_engine_get_api", name);
             dlclose(handle);
             continue;
         }
         const NxEngineApi* api = getApi();
         if (api == nullptr || api->abi_version != NX_ENGINE_ABI_VERSION) {
-            OH_LOG_ERROR(LOG_APP, "engine %{public}s ABI mismatch", name);
             dlclose(handle);
             continue;
         }
+        if (engine_id != nullptr && engine_id[0] != '\0') {
+            const char* (*idsFn)(void) = reinterpret_cast<const char* (*)(void)>(dlsym(handle, "nx_engine_ids"));
+            if (idsFn != nullptr) {
+                const char* ids = idsFn();
+                if (ids == nullptr || strstr(ids, engine_id) == nullptr) {
+                    dlclose(handle);
+                    continue;
+                }
+            }
+        }
         g_api = api;
         g_engine_name = name;
-        OH_LOG_INFO(LOG_APP, "engine loaded: %{public}s", name);
-        return;
+        OH_LOG_INFO(LOG_APP, "nxhost: engine %{public}s selected", name);
+        return api;
     }
+    return nullptr;
 }
 
 void nx_configure(const char* files_root, const char* cache_root) {
@@ -69,23 +69,23 @@ void nx_configure(const char* files_root, const char* cache_root) {
 }
 
 std::string nx_engine_info_json() {
-    tryLoadEngine();
+    const NxEngineApi* api = resolve_engine(nullptr);
     std::ostringstream out;
-    out << "{\"present\":" << (g_api != nullptr ? "true" : "false")
-        << ",\"name\":\"" << (g_api != nullptr ? g_engine_name : std::string("none")) << "\""
-        << ",\"version\":\"" << (g_api != nullptr && g_api->version != nullptr ? g_api->version() : "") << "\""
-        << ",\"abi\":" << (g_api != nullptr ? g_api->abi_version : 0)
+    out << "{\"present\":" << (api != nullptr ? "true" : "false")
+        << ",\"name\":\"" << (api != nullptr ? g_engine_name : std::string("none")) << "\""
+        << ",\"version\":\"" << (api != nullptr && api->version != nullptr ? api->version() : "") << "\""
+        << ",\"abi\":" << (api != nullptr ? api->abi_version : 0)
         << "}";
     return out.str();
 }
 
-int nx_start(const char* title_id, const char* surface_id) {
-    tryLoadEngine();
+int nx_start(const char* title_id, const char* surface_id, const char* engine_id) {
     if (title_id == nullptr || surface_id == nullptr) {
         return NX_ERR_BAD_ARGS;
     }
-    if (g_api == nullptr) {
-        return NX_ERR_NO_ENGINE;
+    const NxEngineApi* api = resolve_engine(engine_id);
+    if (api == nullptr) {
+        return (engine_id != nullptr && engine_id[0] != '\0') ? NX_ERR_ENGINE_MATCH : NX_ERR_NO_ENGINE;
     }
     uint64_t id = strtoull(surface_id, nullptr, 10);
     OHNativeWindow* window = nullptr;
@@ -98,8 +98,7 @@ int nx_start(const char* title_id, const char* surface_id) {
     config.files_root = g_files_root.c_str();
     config.cache_root = g_cache_root.c_str();
     config.abi_version = NX_ENGINE_ABI_VERSION;
-    if (g_api->init != nullptr && g_api->init(&config) != 0) {
-        OH_LOG_ERROR(LOG_APP, "engine init failed");
+    if (api->init != nullptr && api->init(&config) != 0) {
         return NX_ERR_ENGINE;
     }
     NxSessionConfig session;
@@ -109,8 +108,7 @@ int nx_start(const char* title_id, const char* surface_id) {
     session.game_root = game_root.c_str();
     session.width = 0;
     session.height = 0;
-    if (g_api->start(&session, window) != 0) {
-        OH_LOG_ERROR(LOG_APP, "engine start failed");
+    if (api->start(&session, window) != 0) {
         return NX_ERR_ENGINE;
     }
     return 0;
@@ -123,5 +121,5 @@ void nx_stop() {
 }
 
 std::string nx_host_version() {
-    return "nxhost 0.1.0";
+    return "nxhost 0.4.0";
 }
