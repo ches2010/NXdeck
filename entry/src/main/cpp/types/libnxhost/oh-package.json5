@@ -1,5 +1,5 @@
 {
-  "name": "libnxhost",
+  "name": "libnxhost.so",
   "version": "0.1.0",
   "description": "NXDeck native host bridge",
   "main": "",
