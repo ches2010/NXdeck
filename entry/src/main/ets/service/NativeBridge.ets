@@ -25,9 +25,9 @@ export class NativeBridge {
     }
   }
 
-  static start(titleId: string, surfaceId: string): number {
+  static start(titleId: string, surfaceId: string, engineId: string): number {
     try {
-      return start(titleId, surfaceId) as number;
+      return start(titleId, surfaceId, engineId) as number;
     } catch (e) {
       return -9;
     }
