@@ -26,11 +26,12 @@ static napi_value EngineInfo(napi_env env, napi_callback_info info) {
 }
 
 static napi_value Start(napi_env env, napi_callback_info info) {
-    size_t argc = 2;
-    napi_value argv[2] = {nullptr, nullptr};
+    size_t argc = 3;
+    napi_value argv[3] = {nullptr, nullptr, nullptr};
     napi_get_cb_info(env, info, &argc, argv, nullptr, nullptr);
     char title[128] = {0};
     char surface[64] = {0};
+    char engine[64] = {0};
     size_t len = 0;
     if (argc >= 1) {
         napi_get_value_string_utf8(env, argv[0], title, sizeof(title), &len);
@@ -38,7 +39,10 @@ static napi_value Start(napi_env env, napi_callback_info info) {
     if (argc >= 2) {
         napi_get_value_string_utf8(env, argv[1], surface, sizeof(surface), &len);
     }
-    int code = nx_start(title, surface);
+    if (argc >= 3) {
+        napi_get_value_string_utf8(env, argv[2], engine, sizeof(engine), &len);
+    }
+    int code = nx_start(title, surface, engine);
     napi_value out = nullptr;
     napi_create_int32(env, code, &out);
     return out;
