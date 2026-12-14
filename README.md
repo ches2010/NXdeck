@@ -79,3 +79,18 @@ Apache-2.0
 默认 SDK 版本 `26.0.1.450`（API 26）。如需换版本，在 `workflow_dispatch` 里填 `sdk_version`，或改 workflow 默认值（可用标签见 `ErBWs/ohos-sdk` releases）。
 
 > 未签名 HAP 只能用于测试/分析；安装到真机需要你用开发者证书自行签名（见 `docs/ENGINE.md` 与华为调试签名文档）。
+
+## Milestones
+
+- **M0 平台壳**（已完成）：游戏库 / 导入 / 设置 / 运行页 / 原生桥；CI 用华为 Command Line Tools 构建未签名 HAP 并自动发 Release。
+- **M1 引擎适配**（进行中）：契约 `nx_engine_api.h` + 宿主 dlopen 已就位；内置参考演示引擎 `libnxengine.so` 走通 init/start/stop；真实引擎（S2Arm / NX2Harmony）待上游就绪后按 `docs/ENGINE.md` 接入。
+- **M2 真机闭环**（待做，需你的设备）：安装 → 运行 → 卸载 全链路在 HarmonyOS 7 真机验证。
+- **M3 多引擎/多游戏**（规划）：引擎路由、快照/存档、诊断页。
+
+### M2 真机验证清单
+
+1. 用你的调试证书签名 Release 里的 `entry-default-unsigned.hap`（或本地构建后签名）；
+2. `hdc install -r <signed>.hap`；
+3. 打开 NXDeck，导入一个 `.nxpack`（可按 `docs/PACK.md` 自制一个测试包）；
+4. 点「运行」：设置页显示引擎 `nxdemo`，运行页进入 running，hilog 出现 `nxdemo: start title=...`；
+5. 返回键停止、卸载游戏，确认目录与索引清除。
