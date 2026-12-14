@@ -74,7 +74,7 @@ struct Index {
       this.notice = '未检测到兼容层引擎（libS2AEngine.so），请先按 docs/ENGINE.md 接入引擎';
       return;
     }
-    router.pushUrl({ url: 'pages/Player', params: { titleId: g.titleId } });
+    router.pushUrl({ url: 'pages/Player', params: { titleId: g.titleId, engineId: g.engine } });
   }
 
   uninstall(g: GameRecord): void {
@@ -86,6 +86,40 @@ struct Index {
       this.refresh();
     } else {
       this.notice = '卸载失败';
+    }
+  }
+
+  async exportDiag(): Promise<void> {
+    try {
+      const ctx = getContext(this) as common.UIAbilityContext;
+      const info = NativeBridge.info();
+      const games = LibraryStore.get().list();
+      const log = DeckLog.read(ctx);
+      let text = 'NXDeck diagnostics\n';
+      text += 'engine: ' + info.name + ' ' + info.version + ' (abi ' + info.abi + ')\n';
+      text += 'host: ' + NativeBridge.hostVersion() + '\n';
+      text += 'games: ' + games.length + '\n';
+      for (const g of games) {
+        text += '  ' + g.titleId + ' ' + g.name + ' ' + g.version + ' engine=' + g.engine + '\n';
+      }
+      text += '\n--- log ---\n' + log;
+      const dp = new picker.DocumentViewPicker();
+      const opts = new picker.DocumentSaveOptions();
+      opts.newFileNames = ['nxdeck-diag.txt'];
+      const uris = await dp.save(opts);
+      if (uris.length === 0) {
+        this.notice = '已取消导出';
+        return;
+      }
+      const file = fs.openSync(uris[0], fs.OpenMode.CREATE | fs.OpenMode.WRITE_ONLY | fs.OpenMode.TRUNC);
+      try {
+        fs.writeSync(file.fd, text);
+      } finally {
+        fs.closeSync(file);
+      }
+      this.notice = '诊断已导出';
+    } catch (e) {
+      this.notice = '导出失败：' + JSON.stringify(e);
     }
   }
 
@@ -222,6 +256,9 @@ struct Index {
           Button(this.logText.length > 0 ? '刷新日志' : '读取日志')
             .margin({ top: 6 })
             .onClick(() => { this.refreshLog(); })
+          Button('导出诊断')
+            .margin({ top: 6 })
+            .onClick(() => { this.exportDiag(); })
           if (this.logText.length > 0) {
             Scroll() {
               Text(this.logText).fontSize(10).fontColor('#C6D2E4')
