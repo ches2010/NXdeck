@@ -52,3 +52,12 @@ payload/               必需（游戏派生文件：程序与数据）
 - 安装包只来自用户自己的文件；
 - 安装产物只落在应用沙箱；
 - 卸载即删除对应目录与索引记录。
+
+## 快速生成测试包
+
+仓库提供 `tools/make_nxpack.py`，一键生成符合 schema 1 的测试包，或把任意按布局放好的目录打包：
+
+```
+python tools/make_nxpack.py --demo --out nxdeck-test.nxpack
+python tools/make_nxpack.py --dir <pack_root> --out my.nxpack
+```
