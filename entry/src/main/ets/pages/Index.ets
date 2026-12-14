@@ -1,6 +1,8 @@
 import { router } from '@kit.ArkUI';
 import { common } from '@kit.AbilityKit';
 import { picker } from '@kit.CoreFileKit';
+import fs from '@ohos.file.fs';
+import { DeckLog } from '../service/DeckLog';
 import { LibraryStore } from '../service/LibraryStore';
 import { PackInstaller, InstallResult } from '../service/PackInstaller';
 import { NativeBridge } from '../service/NativeBridge';
@@ -22,6 +24,7 @@ function formatSize(bytes: number): string {
 struct Index {
   @State games: GameRecord[] = [];
   @State curTab: number = 0;
+  @State logText: string = '';
   @State busy: boolean = false;
   @State notice: string = '';
   @State engine: EngineInfo = { present: false, name: 'none', version: '', abi: 0 };
@@ -84,6 +87,12 @@ struct Index {
     } else {
       this.notice = '卸载失败';
     }
+  }
+
+  refreshLog(): void {
+    const ctx = getContext(this) as common.UIAbilityContext;
+    const text = DeckLog.read(ctx);
+    this.logText = text.length > 0 ? text : '(暂无日志)';
   }
 
   @Builder
@@ -207,6 +216,22 @@ struct Index {
         }
         .alignItems(HorizontalAlign.Start)
         .width('100%').padding(16).borderRadius(16).backgroundColor('#13223A')
+
+        Column() {
+          Text('运行日志').fontSize(14).fontColor('#8FA3B8')
+          Button(this.logText.length > 0 ? '刷新日志' : '读取日志')
+            .margin({ top: 6 })
+            .onClick(() => { this.refreshLog(); })
+          if (this.logText.length > 0) {
+            Scroll() {
+              Text(this.logText).fontSize(10).fontColor('#C6D2E4')
+            }
+            .width('100%').height(180).margin({ top: 6 })
+            .align(Alignment.TopStart)
+          }
+        }
+        .alignItems(HorizontalAlign.Start)
+        .width('100%').padding(16).borderRadius(16).backgroundColor('#13223A').margin({ top: 12 })
 
         Column() {
           Text('游戏库占用').fontSize(14).fontColor('#8FA3B8')
