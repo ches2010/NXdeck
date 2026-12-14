@@ -8,6 +8,7 @@ import { DeckLog } from '../service/DeckLog';
 @Component
 struct Player {
   @State titleId: string = '';
+  @State engineId: string = '';
   @State running: boolean = false;
   @State message: string = '正在准备画面…';
   private controller: XComponentController = new XComponentController();
@@ -16,6 +17,9 @@ struct Player {
     const params = router.getParams() as Record<string, string>;
     if (params !== null && params !== undefined && params.titleId !== undefined) {
       this.titleId = params.titleId;
+      if (params.engineId !== undefined) {
+        this.engineId = params.engineId;
+      }
       const ctx = getContext(this) as common.UIAbilityContext;
       NativeBridge.setRoots(ctx.filesDir, ctx.cacheDir);
     }
@@ -28,9 +32,9 @@ struct Player {
     }
     try {
       const surfaceId = this.controller.getXComponentSurfaceId();
-      const code = NativeBridge.start(this.titleId, surfaceId);
+      const code = NativeBridge.start(this.titleId, surfaceId, this.engineId);
       DeckLog.append(getContext(this) as common.UIAbilityContext,
-        'launch ' + this.titleId + ' code=' + code);
+        'launch ' + this.titleId + ' engine=' + this.engineId + ' code=' + code);
       if (code === 0) {
         this.running = true;
         this.message = '';
