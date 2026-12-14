@@ -19,6 +19,8 @@ permissions:
 jobs:
   build-unsigned-hap:
     runs-on: ubuntu-latest
+    permissions:
+      contents: write
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -66,3 +68,17 @@ jobs:
           path: ${{ steps.find.outputs.hap }}
           if-no-files-found: error
           retention-days: 14
+
+      - name: Publish GitHub Release (tag builds)
+        if: github.ref_type == 'tag'
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ github.ref_name }}
+          name: NXdeck ${{ github.ref_name }}
+          body: |
+            Unsigned HAP built by CI with Huawei command line tools (HarmonyOS API 26).
+
+            The package is NOT signed: sign it with your own developer certificate
+            before installing (see README / docs/ENGINE.md).
+          files: ${{ steps.find.outputs.hap }}
+          fail_on_unmatched_files: true
