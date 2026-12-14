@@ -3,6 +3,7 @@ import { zlib } from '@kit.BasicServicesKit';
 import { common } from '@kit.AbilityKit';
 import { GameRecord, PackManifest } from '../model/Game';
 import { LibraryStore } from './LibraryStore';
+import { DeckLog } from './DeckLog';
 
 export interface InstallResult {
   ok: boolean;
@@ -115,8 +116,10 @@ export class PackInstaller {
         lastPlayedAt: 0
       };
       LibraryStore.get().upsert(record);
+      DeckLog.append(context, 'import ok ' + record.titleId + ' ' + record.name);
       return { ok: true, titleId: record.titleId, message: '已安装 ' + record.name };
     } catch (e) {
+      DeckLog.append(context, 'import fail ' + JSON.stringify(e));
       return { ok: false, titleId: '', message: '安装失败：' + JSON.stringify(e) };
     } finally {
       rmrf(unpackDir);
@@ -130,6 +133,7 @@ export class PackInstaller {
     try {
       rmrf(context.filesDir + '/games/' + titleId);
       LibraryStore.get().remove(titleId);
+      DeckLog.append(context, 'uninstall ' + titleId);
       return true;
     } catch (e) {
       return false;
