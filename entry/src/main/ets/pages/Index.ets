@@ -1,5 +1,6 @@
 import { router } from '@kit.ArkUI';
-import { common, picker } from '@kit.CoreFileKit';
+import { common } from '@kit.AbilityKit';
+import { picker } from '@kit.CoreFileKit';
 import { LibraryStore } from '../service/LibraryStore';
 import { PackInstaller, InstallResult } from '../service/PackInstaller';
 import { NativeBridge } from '../service/NativeBridge';
@@ -20,7 +21,7 @@ function formatSize(bytes: number): string {
 @Component
 struct Index {
   @State games: GameRecord[] = [];
-  @State tabIndex: number = 0;
+  @State curTab: number = 0;
   @State busy: boolean = false;
   @State notice: string = '';
   @State engine: EngineInfo = { present: false, name: 'none', version: '', abi: 0 };
@@ -267,12 +268,12 @@ struct Index {
     Stack() {
       Column() {
         this.Header()
-        Tabs({ index: this.tabIndex, barPosition: BarPosition.End }) {
+        Tabs({ index: this.curTab, barPosition: BarPosition.End }) {
           TabContent() { this.LibraryPage() }.tabBar('游戏库')
           TabContent() { this.ImportPage() }.tabBar('导入安装')
           TabContent() { this.SettingsPage() }.tabBar('设置')
         }
-        .onChange((index: number) => { this.tabIndex = index; })
+        .onChange((index: number) => { this.curTab = index; })
         .layoutWeight(1)
       }
       .width('100%').height('100%')
