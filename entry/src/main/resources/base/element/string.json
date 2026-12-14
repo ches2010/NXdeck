@@ -1,0 +1,6 @@
+{
+  "string": [
+    { "name": "app_name", "value": "NXDeck" },
+    { "name": "module_desc", "value": "NXDeck game library" }
+  ]
+}

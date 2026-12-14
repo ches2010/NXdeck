@@ -1,0 +1,287 @@
+import { router } from '@kit.ArkUI';
+import { common, picker } from '@kit.CoreFileKit';
+import { LibraryStore } from '../service/LibraryStore';
+import { PackInstaller, InstallResult } from '../service/PackInstaller';
+import { NativeBridge } from '../service/NativeBridge';
+import { GameRecord } from '../model/Game';
+import { EngineInfo } from '../model/Engine';
+
+function formatSize(bytes: number): string {
+  if (bytes >= 1073741824) {
+    return (bytes / 1073741824).toFixed(1) + ' GB';
+  }
+  if (bytes >= 1048576) {
+    return (bytes / 1048576).toFixed(1) + ' MB';
+  }
+  return bytes + ' KB';
+}
+
+@Entry
+@Component
+struct Index {
+  @State games: GameRecord[] = [];
+  @State tabIndex: number = 0;
+  @State busy: boolean = false;
+  @State notice: string = '';
+  @State engine: EngineInfo = { present: false, name: 'none', version: '', abi: 0 };
+  @State selected: GameRecord | null = null;
+  @State showDetail: boolean = false;
+
+  aboutToAppear(): void {
+    this.refresh();
+  }
+
+  refresh(): void {
+    this.games = LibraryStore.get().list();
+    this.engine = NativeBridge.info();
+  }
+
+  async importPack(): Promise<void> {
+    if (this.busy) {
+      return;
+    }
+    this.busy = true;
+    this.notice = '正在选择安装包…';
+    try {
+      const viewPicker = new picker.DocumentViewPicker();
+      const options = new picker.DocumentSelectOptions();
+      options.maxSelectNumber = 1;
+      options.fileSuffixFilters = ['.nxpack'];
+      const uris = await viewPicker.select(options);
+      if (uris.length === 0) {
+        this.notice = '';
+      } else {
+        this.notice = '正在安装…';
+        const ctx = getContext(this) as common.UIAbilityContext;
+        const result: InstallResult = await PackInstaller.install(ctx, uris[0]);
+        this.notice = result.message;
+        if (result.ok) {
+          this.refresh();
+        }
+      }
+    } catch (e) {
+      this.notice = '导入已取消';
+    }
+    this.busy = false;
+  }
+
+  launch(g: GameRecord): void {
+    if (!this.engine.present) {
+      this.notice = '未检测到兼容层引擎（libS2AEngine.so），请先按 docs/ENGINE.md 接入引擎';
+      return;
+    }
+    router.pushUrl({ url: 'pages/Player', params: { titleId: g.titleId } });
+  }
+
+  uninstall(g: GameRecord): void {
+    const ctx = getContext(this) as common.UIAbilityContext;
+    if (PackInstaller.uninstall(ctx, g.titleId)) {
+      this.showDetail = false;
+      this.selected = null;
+      this.notice = '已卸载 ' + g.name;
+      this.refresh();
+    } else {
+      this.notice = '卸载失败';
+    }
+  }
+
+  @Builder
+  Header() {
+    Column() {
+      Text('NXDeck')
+        .fontSize(26).fontWeight(FontWeight.Bold).fontColor('#FFFFFF')
+      Text('鸿蒙原生游戏库 · HarmonyOS 7.0.0+')
+        .fontSize(12).fontColor('#8FA3B8')
+    }
+    .alignItems(HorizontalAlign.Start)
+    .width('100%')
+    .padding({ left: 20, right: 20, top: 18, bottom: 10 })
+  }
+
+  @Builder
+  GameCard(g: GameRecord) {
+    Column() {
+      Stack() {
+        if (g.iconPath.length > 0) {
+          Image('file://' + g.iconPath).width(64).height(64).borderRadius(12)
+        } else {
+          Text(g.name.length > 0 ? g.name.substring(0, 1) : 'N')
+            .fontSize(26).fontColor('#FFFFFF')
+            .width(64).height(64).borderRadius(12)
+            .textAlign(TextAlign.Center)
+            .backgroundColor('#1F6FEB')
+        }
+      }
+      .width('100%').alignContent(Alignment.Center)
+
+      Text(g.name)
+        .fontSize(14).fontColor('#FFFFFF').maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis })
+        .margin({ top: 8 })
+      Text(g.version + ' · ' + formatSize(g.sizeBytes))
+        .fontSize(11).fontColor('#8FA3B8').margin({ top: 3 })
+    }
+    .width('100%')
+    .padding(12)
+    .borderRadius(16)
+    .backgroundColor('#13223A')
+    .onClick(() => {
+      this.selected = g;
+      this.showDetail = true;
+    })
+  }
+
+  @Builder
+  EmptyLibrary() {
+    Column() {
+      Text('库内还没有游戏').fontSize(16).fontColor('#FFFFFF')
+      Text('从电脑端导出的 .nxpack 安装包会被导入到这里')
+        .fontSize(12).fontColor('#8FA3B8').margin({ top: 6 })
+      Button('导入 .nxpack')
+        .margin({ top: 18 })
+        .onClick(() => { this.importPack(); })
+    }
+    .width('100%').margin({ top: 80 })
+  }
+
+  @Builder
+  LibraryPage() {
+    if (this.games.length === 0) {
+      this.EmptyLibrary()
+    } else {
+      Scroll() {
+        Grid() {
+          ForEach(this.games, (g: GameRecord) => {
+            GridItem() {
+              this.GameCard(g)
+            }
+          }, (g: GameRecord) => g.titleId)
+        }
+        .columnsTemplate('1fr 1fr')
+        .columnsGap(10).rowsGap(10)
+        .padding(16)
+      }
+      .layoutWeight(1)
+    }
+  }
+
+  @Builder
+  ImportPage() {
+    Scroll() {
+      Column() {
+        Text('安装一个游戏').fontSize(18).fontColor('#FFFFFF')
+        Column() {
+          Text('1. 在电脑上用移植工具把你的游戏导出为 .nxpack').fontSize(13).fontColor('#C6D2E4')
+          Text('2. 安装包是 zip 结构：manifest.json + payload/ + 可选 icon.png').fontSize(13).fontColor('#C6D2E4')
+          Text('3. 本应用只管理库与启动，不含兼容层引擎与任何游戏内容').fontSize(13).fontColor('#C6D2E4')
+          Text('4. 安装包与数据只保存在本机').fontSize(13).fontColor('#C6D2E4')
+        }
+        .alignItems(HorizontalAlign.Start)
+        .margin({ top: 12 })
+
+        Button(this.busy ? '正在处理…' : '选择 .nxpack 安装包')
+          .enabled(!this.busy)
+          .margin({ top: 22 })
+          .onClick(() => { this.importPack(); })
+
+        if (this.notice.length > 0) {
+          Text(this.notice).fontSize(12).fontColor('#F2C94C').margin({ top: 14 })
+        }
+      }
+      .alignItems(HorizontalAlign.Start)
+      .width('100%').padding(20)
+    }
+    .layoutWeight(1)
+  }
+
+  @Builder
+  SettingsPage() {
+    Scroll() {
+      Column() {
+        Column() {
+          Text('兼容层引擎').fontSize(14).fontColor('#8FA3B8')
+          Text(this.engine.present ? this.engine.name + ' ' + this.engine.version : '未接入')
+            .fontSize(16).fontColor('#FFFFFF').margin({ top: 4 })
+          Text('ABI ' + this.engine.abi + (this.engine.present ? '' : ' · 应用只做库管理，运行需要引擎'))
+            .fontSize(11).fontColor('#8FA3B8').margin({ top: 3 })
+        }
+        .alignItems(HorizontalAlign.Start)
+        .width('100%').padding(16).borderRadius(16).backgroundColor('#13223A')
+
+        Column() {
+          Text('游戏库占用').fontSize(14).fontColor('#8FA3B8')
+          Text(formatSize(LibraryStore.get().totalBytes()) + ' · ' + this.games.length + ' 款')
+            .fontSize(16).fontColor('#FFFFFF').margin({ top: 4 })
+        }
+        .alignItems(HorizontalAlign.Start)
+        .width('100%').padding(16).borderRadius(16).backgroundColor('#13223A').margin({ top: 12 })
+
+        Column() {
+          Text('主机版本 ' + NativeBridge.hostVersion() + ' · NXDeck 0.1.0').fontSize(11).fontColor('#5B6573')
+          Text('仅用于运行你自己拥有的游戏备份').fontSize(11).fontColor('#5B6573').margin({ top: 4 })
+        }
+        .alignItems(HorizontalAlign.Start)
+        .width('100%').margin({ top: 18 })
+      }
+      .alignItems(HorizontalAlign.Start)
+      .width('100%').padding(20)
+    }
+    .layoutWeight(1)
+  }
+
+  @Builder
+  DetailOverlay() {
+    Column() {
+      Blank().backgroundColor(Color.Transparent).layoutWeight(1)
+        .onClick(() => { this.showDetail = false; })
+      Column() {
+        if (this.selected !== null) {
+          Text(this.selected.name).fontSize(20).fontColor('#FFFFFF')
+          Text('版本 ' + this.selected.version + ' · ' + formatSize(this.selected.sizeBytes))
+            .fontSize(12).fontColor('#8FA3B8').margin({ top: 6 })
+          Text('引擎 ' + this.selected.engine)
+            .fontSize(12).fontColor('#8FA3B8').margin({ top: 3 })
+          Row() {
+            Button('运行')
+              .backgroundColor('#1F6FEB')
+              .onClick(() => { this.showDetail = false; this.launch(this.selected as GameRecord); })
+            Button('卸载')
+              .backgroundColor('#2A3A55')
+              .margin({ left: 12 })
+              .onClick(() => { this.uninstall(this.selected as GameRecord); })
+            Button('关闭')
+              .backgroundColor('#13223A')
+              .margin({ left: 12 })
+              .onClick(() => { this.showDetail = false; })
+          }.margin({ top: 20 })
+        }
+      }
+      .width('100%').padding(22)
+      .borderRadius({ topLeft: 20, topRight: 20 })
+      .backgroundColor('#0F1C30')
+    }
+    .width('100%').height('100%')
+    .backgroundColor('#66000000')
+  }
+
+  build() {
+    Stack() {
+      Column() {
+        this.Header()
+        Tabs({ index: this.tabIndex, barPosition: BarPosition.End }) {
+          TabContent() { this.LibraryPage() }.tabBar('游戏库')
+          TabContent() { this.ImportPage() }.tabBar('导入安装')
+          TabContent() { this.SettingsPage() }.tabBar('设置')
+        }
+        .onChange((index: number) => { this.tabIndex = index; })
+        .layoutWeight(1)
+      }
+      .width('100%').height('100%')
+      .backgroundColor('#0B1220')
+
+      if (this.showDetail) {
+        this.DetailOverlay()
+      }
+    }
+    .width('100%').height('100%')
+  }
+}

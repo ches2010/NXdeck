@@ -1,0 +1,51 @@
+import { configure, engineInfo, start, stop, version } from 'libnxhost.so';
+import { EngineInfo } from '../model/Engine';
+
+const EMPTY: EngineInfo = { present: false, name: 'none', version: '', abi: 0 };
+
+export class NativeBridge {
+  static setRoots(filesRoot: string, cacheRoot: string): void {
+    try {
+      configure(filesRoot, cacheRoot);
+    } catch (e) {
+      // engine may be absent; start() will report NX_ERR_NO_ENGINE
+    }
+  }
+
+  static info(): EngineInfo {
+    try {
+      const text = engineInfo();
+      const parsed = JSON.parse(text) as EngineInfo;
+      if (parsed !== null && parsed !== undefined) {
+        return parsed;
+      }
+      return EMPTY;
+    } catch (e) {
+      return EMPTY;
+    }
+  }
+
+  static start(titleId: string, surfaceId: string): number {
+    try {
+      return start(titleId, surfaceId) as number;
+    } catch (e) {
+      return -9;
+    }
+  }
+
+  static stop(): void {
+    try {
+      stop();
+    } catch (e) {
+      // ignore: stopping an idle engine is harmless
+    }
+  }
+
+  static hostVersion(): string {
+    try {
+      return version() as string;
+    } catch (e) {
+      return 'unknown';
+    }
+  }
+}

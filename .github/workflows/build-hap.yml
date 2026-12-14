@@ -1,0 +1,68 @@
+name: Build unsigned HAP
+
+on:
+  push:
+    branches: [ main ]
+    tags: [ 'v*' ]
+  pull_request:
+    branches: [ main ]
+  workflow_dispatch:
+    inputs:
+      sdk_version:
+        description: 'HarmonyOS command-line-tools version (ErBWs/ohos-sdk release tag)'
+        required: false
+        default: '26.0.1.450'
+
+permissions:
+  contents: read
+
+jobs:
+  build-unsigned-hap:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Install Linux dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libgl1-mesa-dev jq
+
+      - name: Setup HarmonyOS command line tools
+        uses: ErBWs/setup-ohos@v2
+        with:
+          version: ${{ github.event.inputs.sdk_version || '26.0.1.450' }}
+          cache: true
+
+      - name: Print SDK info
+        run: |
+          echo "HOS_SDK_HOME=$HOS_SDK_HOME"
+          echo "OHOS_NDK_HOME=$OHOS_NDK_HOME"
+          command -v hvigorw && hvigorw -v || true
+          command -v ohpm && ohpm -v || true
+
+      - name: Install dependencies with ohpm
+        run: ohpm install --all
+
+      - name: Build unsigned HAP (no signing config)
+        run: hvigorw --mode module -p module=entry@default -p product=default assembleHap --no-daemon
+
+      - name: Locate unsigned HAP
+        id: find
+        run: |
+          hap="$(find entry/build -name '*-unsigned.hap' | head -n 1)"
+          if [ -z "$hap" ]; then
+            echo "No unsigned HAP found" >&2
+            find entry/build -type f >&2 || true
+            exit 1
+          fi
+          echo "hap=$hap" >> "$GITHUB_OUTPUT"
+          ls -la "$(dirname "$hap")"
+
+      - name: Upload unsigned HAP artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: nxdeck-unsigned-hap
+          path: ${{ steps.find.outputs.hap }}
+          if-no-files-found: error
+          retention-days: 14

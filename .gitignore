@@ -1,0 +1,24 @@
+# Build / tooling output
+/build
+/entry/build
+/entry/.preview
+/.hvigor
+/.cxx
+/oh_modules
+/entry/oh_modules
+/node_modules
+
+# Logs & local state
+*.log
+/logs
+/.idea
+.DS_Store
+
+# Never commit signing material or game-derived data
+*.p12
+*.cer
+*.p7b
+*.keystore
+*.jks
+**/local.properties
+**/signing/

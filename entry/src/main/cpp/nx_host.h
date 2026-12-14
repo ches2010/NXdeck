@@ -1,0 +1,13 @@
+// SPDX-License-Identifier: Apache-2.0
+#ifndef NX_HOST_H
+#define NX_HOST_H
+
+#include <string>
+
+void nx_configure(const char* files_root, const char* cache_root);
+std::string nx_engine_info_json();
+int nx_start(const char* title_id, const char* surface_id);
+void nx_stop();
+std::string nx_host_version();
+
+#endif /* NX_HOST_H */

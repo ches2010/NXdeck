@@ -1,0 +1,10 @@
+{
+  "name": "libnxhost",
+  "version": "0.1.0",
+  "description": "NXDeck native host bridge",
+  "main": "",
+  "author": "",
+  "license": "Apache-2.0",
+  "types": "./index.d.ts",
+  "dependencies": {}
+}
