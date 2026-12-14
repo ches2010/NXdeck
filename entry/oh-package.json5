@@ -6,6 +6,6 @@
   "author": "",
   "license": "Apache-2.0",
   "dependencies": {
-    "libnxhost": "file:./src/main/cpp/types/libnxhost"
+    "libnxhost.so": "file:./src/main/cpp/types/libnxhost"
   }
 }
