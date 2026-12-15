@@ -52,7 +52,8 @@ NXDeck/
 | 性能 HUD（fps / p50 / p99 / RSS） | v0.7.0 | `stats 26.9 fps · p50 37.4 ms · p99 41.8 ms · 113 MB` |
 | 横屏 + 旋转重建 + 前后台 | v0.7.2 | `extent=2832x1182 transform=2` + `acquire=OUT_OF_DATE` 重建 |
 | 引擎自检（init/shutdown，不建会话） | v0.8.0 | 详情页「引擎自检」显示 `自检通过 · vkdemo 0.9.0 · N ms` |
-| AOT 载体（16 KB / W^X / RELA / TLS） | v0.9.0 | 待真机：`aot.log` 中 `delta=-272`、`rwx=0`、`guest_answer()=42` |
+| AOT 载体（分段 / W^X / RELA / HLE） | v0.9.0–v0.10.0 | 真机：`segments=4 syms=10 relocs(rel=4 glob=4 jmp=4) unresolved=0 rwx=0`，`guest_answer()=42`、`guest_sum(10)=55` |
+| 外置引擎投放（`files/engines`） | v0.10.0 | 代码完成；待上游 `.so` 导入后验证（清单应出现 `[external]` 条目） |
 | 真实兼容层引擎 | — | 未接入（等上游产物） |
 | 快照 / 存档 | — | 未做（需引擎状态接口） |
 

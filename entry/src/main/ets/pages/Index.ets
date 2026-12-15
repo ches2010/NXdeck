@@ -198,7 +198,10 @@ struct Index {
       text += 'host: ' + NativeBridge.hostVersion() + '\n';
       if (info.engines !== undefined) {
         for (const e of info.engines) {
-          text += '  - ' + e.id + ' ' + e.name + ' ' + e.version + ' abi ' + e.abi + '\n';
+          const src = e.source !== undefined ? e.source : 'builtin';
+          const where = e.path !== undefined ? e.path : '';
+          text += '  - ' + e.id + ' ' + e.name + ' ' + e.version + ' abi ' + e.abi +
+            ' [' + src + '] ' + where + '\n';
         }
       }
       text += 'games: ' + games.length + '\n';
