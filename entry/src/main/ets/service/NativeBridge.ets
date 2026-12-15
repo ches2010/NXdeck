@@ -1,5 +1,5 @@
-import { configure, engineInfo, engineStats, start, stop, version } from 'libnxhost.so';
-import { EngineInfo } from '../model/Engine';
+import { configure, engineInfo, engineStats, probe, start, stop, version } from 'libnxhost.so';
+import { EngineInfo, EngineProbe } from '../model/Engine';
 
 const EMPTY: EngineInfo = { present: false, name: 'none', version: '', abi: 0 };
 
@@ -30,6 +30,14 @@ export class NativeBridge {
       return engineStats() as string;
     } catch (e) {
       return '{}';
+    }
+  }
+
+  static probeEngine(engineId: string): EngineProbe {
+    try {
+      return JSON.parse(probe(engineId)) as EngineProbe;
+    } catch (e) {
+      return { ok: false, reason: 'call_failed' };
     }
   }
 

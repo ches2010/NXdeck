@@ -60,6 +60,21 @@ static napi_value EngineStats(napi_env env, napi_callback_info info) {
     return out;
 }
 
+static napi_value Probe(napi_env env, napi_callback_info info) {
+    size_t argc = 1;
+    napi_value argv[1] = {nullptr};
+    napi_get_cb_info(env, info, &argc, argv, nullptr, nullptr);
+    char engine[64] = {0};
+    size_t len = 0;
+    if (argc >= 1) {
+        napi_get_value_string_utf8(env, argv[0], engine, sizeof(engine), &len);
+    }
+    std::string json = nx_probe_engine_json(engine);
+    napi_value out = nullptr;
+    napi_create_string_utf8(env, json.c_str(), json.size(), &out);
+    return out;
+}
+
 static napi_value Version(napi_env env, napi_callback_info info) {
     std::string v = nx_host_version();
     napi_value out = nullptr;
@@ -74,6 +89,7 @@ static napi_value Init(napi_env env, napi_value exports) {
         {"start", nullptr, Start, nullptr, nullptr, nullptr, napi_default, nullptr},
         {"stop", nullptr, Stop, nullptr, nullptr, nullptr, napi_default, nullptr},
         {"engineStats", nullptr, EngineStats, nullptr, nullptr, nullptr, napi_default, nullptr},
+        {"probe", nullptr, Probe, nullptr, nullptr, nullptr, napi_default, nullptr},
         {"version", nullptr, Version, nullptr, nullptr, nullptr, napi_default, nullptr}
     };
     napi_define_properties(env, exports, sizeof(desc) / sizeof(desc[0]), desc);

@@ -24,3 +24,13 @@ export interface EngineStats {
   extent?: string;
   transform?: number;
 }
+
+/** Result of the one-shot engine self test (init + shutdown). */
+export interface EngineProbe {
+  ok: boolean;
+  engine?: string;
+  name?: string;
+  ms?: number;
+  reason?: string;
+  code?: number;
+}

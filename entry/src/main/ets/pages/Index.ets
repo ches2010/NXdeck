@@ -25,6 +25,7 @@ struct Index {
   @State games: GameRecord[] = [];
   @State curTab: number = 0;
   @State logText: string = '';
+  @State probeText: string = '';
   @State busy: boolean = false;
   @State notice: string = '';
   @State engine: EngineInfo = { present: false, name: 'none', version: '', abi: 0 };
@@ -86,6 +87,22 @@ struct Index {
       this.refresh();
     } else {
       this.notice = '卸载失败';
+    }
+  }
+
+  runProbe(): void {
+    if (this.selected === null) {
+      return;
+    }
+    const r = NativeBridge.probeEngine(this.selected.engine);
+    if (r.ok) {
+      const name = r.name !== undefined && r.name.length > 0 ? r.name : (r.engine !== undefined ? r.engine : '');
+      const ms = r.ms !== undefined ? r.ms : 0;
+      this.probeText = '自检通过 · ' + name + ' · ' + ms + ' ms';
+    } else {
+      const reason = r.reason !== undefined ? r.reason : 'unknown';
+      const code = r.code !== undefined ? ' (' + r.code + ')' : '';
+      this.probeText = '自检失败 · ' + reason + code;
     }
   }
 
@@ -196,6 +213,7 @@ struct Index {
     .backgroundColor('#13223A')
     .onClick(() => {
       this.selected = g;
+      this.probeText = '';
       this.showDetail = true;
     })
   }
@@ -335,6 +353,12 @@ struct Index {
             .fontSize(12).fontColor('#8FA3B8').margin({ top: 6 })
           Text('引擎 ' + this.selected.engine)
             .fontSize(12).fontColor('#8FA3B8').margin({ top: 3 })
+          if (this.probeText.length > 0) {
+            Text(this.probeText)
+              .fontSize(11)
+              .fontColor(this.probeText.indexOf('通过') >= 0 ? '#4ADE80' : '#F87171')
+              .margin({ top: 4 })
+          }
           Row() {
             Button('运行')
               .backgroundColor('#1F6FEB')
@@ -343,6 +367,10 @@ struct Index {
               .backgroundColor('#2A3A55')
               .margin({ left: 12 })
               .onClick(() => { this.uninstall(this.selected as GameRecord); })
+            Button('引擎自检')
+              .backgroundColor('#2A3A55')
+              .margin({ left: 12 })
+              .onClick(() => { this.runProbe(); })
             Button('关闭')
               .backgroundColor('#13223A')
               .margin({ left: 12 })

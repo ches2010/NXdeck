@@ -40,6 +40,23 @@ NXDeck/
   hvigor/                       构建配置
 ```
 
+## 验证矩阵（真机，HarmonyOS 7.0.0 / API 26，Maleoon 920）
+
+| 能力 | 版本 | 证据 |
+|---|---|---|
+| 库 / 导入 / 卸载 全链路 | v0.1.0–v0.2.0 | 真机操作 + `nxdeck.log` 中 `import ok` / `uninstall` |
+| 演示引擎生命周期 | v0.2.0 | `launch … engine=nxdemo code=0` |
+| 引擎路由（按 `.nxpack` 的 engine 字段） | v0.4.0 | `engine=vkdemo` 命中，未命中返回 -5 |
+| Vulkan 上屏（XComponent → swapchain） | v0.5.1 | `stage=swapchain result=OK` + `render first_frame ok`，228 帧 |
+| 朝向 / 满屏（竖屏 + 横屏） | v0.6.0 / v0.7.1 | 测试卡红上绿左黄右蓝下、满屏贴边（截图确认） |
+| 性能 HUD（fps / p50 / p99 / RSS） | v0.7.0 | `stats 26.9 fps · p50 37.4 ms · p99 41.8 ms · 113 MB` |
+| 横屏 + 旋转重建 + 前后台 | v0.7.2 | `extent=2832x1182 transform=2` + `acquire=OUT_OF_DATE` 重建 |
+| 引擎自检（init/shutdown，不建会话） | v0.8.0 | 详情页「引擎自检」显示 `自检通过 · vkdemo 0.9.0 · N ms` |
+| 真实兼容层引擎 | — | 未接入（等上游产物） |
+| 快照 / 存档 | — | 未做（需引擎状态接口） |
+
+> 证据等级约定：**真机验证**（有日志/截图）> **仅编译通过** > **未验证**。上表全部为真机验证项，除最后两行。
+
 ## 构建与运行
 
 1. DevEco Studio 打开本目录（API 26 / HarmonyOS 7.0.0 SDK）；
@@ -85,13 +102,14 @@ Apache-2.0
 - **M0 平台壳**（已完成）：游戏库 / 导入 / 设置 / 运行页 / 原生桥；CI 用华为 Command Line Tools 构建未签名 HAP 并自动发 Release。
 - **M1 引擎适配**（已完成）：契约 `nx_engine_api.h`（ABI v1）+ 宿主 `dlopen` + 内置参考演示引擎 `libnxengine.so`（`nxdemo`，走通 init/start/stop，不渲染）；真实引擎（S2Arm / NX2Harmony）按 `docs/ENGINE.md` 接入，适配器模板见 `engine-adapter/`。
 - **M2 真机闭环**（已完成，2026-12-15 真机验证）：安装 → 运行 → 卸载 在 HarmonyOS 7 真机跑通。
-- **M3 多引擎 / 诊断**（v0.7.2）：
+- **M3 多引擎 / 诊断**（v0.8.0）：
   - 引擎路由：`.nxpack` 的 `engine` 字段 → 引擎 `nx_engine_ids()` 匹配，不匹配返回 `NX_ERR_ENGINE_MATCH (-5)`；
   - 参考图形引擎 `vkdemo`（`libnxvkengine.so`）：XComponent → OHNativeWindow → Vulkan swapchain → 清屏上屏，**真机渲染 228 帧**；v0.6.0 朝向测试卡真机**正立**（红上/绿左/黄右/蓝下 + 16:9 居中，截图确认）；
   - 诊断导出：引擎信息、库索引、`nxdeck.log`、`vk.log`（引擎阶段日志）；
   - 朝向/尺寸适配：`nx_orient.h` 提供 display→surface 映射（`docs/ORIENTATION.md`），`vkdemo` 用红/绿/黄/蓝四向测试卡自检；
   - 引擎清单：设置页与诊断列出**所有**可装载引擎（id / 版本 / 文件名），不只第一个；
   - 性能 HUD：运行页显示 fps / p50 / p99 / RSS（宿主 + 引擎统计合并），退出时写入日志；
+  - 引擎自检：详情页一键 init/shutdown（不建会话），确认引擎可装载、ABI 兼容、驱动就绪；
   - 横屏：运行页切横屏，按 `currentExtent` 直接排版（不自转，`transform` 仅记录）；尺寸变化 600 ms 防抖后重建会话；前后台切换保持横屏；控件 3.5 秒自动隐藏、点按唤出；
   - 待做：快照/存档（需真实引擎状态接口）、帧率/内存采样、崩溃堆栈。
 

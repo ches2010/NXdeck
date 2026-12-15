@@ -5,6 +5,7 @@
 #include "nx_host.h"
 
 #include <dlfcn.h>
+#include <chrono>
 #include <cstdio>
 #include <unistd.h>
 #include <cstdlib>
@@ -222,6 +223,37 @@ std::string nx_engine_stats_json() {
     return out.str();
 }
 
+/* Proves an engine can be brought up and torn down without creating a
+ * session: catches missing .so, ABI mismatch, driver/Vulkan init failures
+ * right from the library UI instead of on first launch. */
+std::string nx_probe_engine_json(const char* engine_id) {
+    const NxEngineApi* api = resolve_engine(engine_id);
+    if (api == nullptr) {
+        return std::string("{\"ok\":false,\"reason\":\"no_engine\"}");
+    }
+    NxEngineConfig config;
+    config.files_root = g_files_root.c_str();
+    config.cache_root = g_cache_root.c_str();
+    config.abi_version = NX_ENGINE_ABI_VERSION;
+    auto t0 = std::chrono::steady_clock::now();
+    int rc = api->init != nullptr ? api->init(&config) : 0;
+    long ms = (long)std::chrono::duration_cast<std::chrono::milliseconds>(
+                  std::chrono::steady_clock::now() - t0).count();
+    std::ostringstream out;
+    if (rc != 0) {
+        out << "{\"ok\":false,\"reason\":\"init_failed\",\"code\":" << rc
+            << ",\"engine\":\"" << json_escape(g_engine_name.c_str()) << "\"}";
+        return out.str();
+    }
+    if (api->shutdown != nullptr) {
+        api->shutdown();
+    }
+    out << "{\"ok\":true,\"engine\":\"" << json_escape(g_engine_name.c_str()) << "\""
+        << ",\"name\":\"" << json_escape(api->version != nullptr ? api->version() : "") << "\""
+        << ",\"ms\":" << ms << "}";
+    return out.str();
+}
+
 void nx_stop() {
     if (g_api != nullptr && g_api->stop != nullptr) {
         g_api->stop();
@@ -229,5 +261,5 @@ void nx_stop() {
 }
 
 std::string nx_host_version() {
-    return "nxhost 0.6.0";
+    return "nxhost 0.7.0";
 }
