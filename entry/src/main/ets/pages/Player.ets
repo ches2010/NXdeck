@@ -1,8 +1,9 @@
-import { router } from '@kit.ArkUI';
+import { router, window } from '@kit.ArkUI';
 import { common } from '@kit.AbilityKit';
 import { NativeBridge } from '../service/NativeBridge';
 import { LibraryStore } from '../service/LibraryStore';
 import { DeckLog } from '../service/DeckLog';
+import { EngineStats } from '../model/Engine';
 
 @Entry
 @Component
@@ -11,7 +12,11 @@ struct Player {
   @State engineId: string = '';
   @State running: boolean = false;
   @State message: string = '正在准备画面…';
+  @State hud: string = '';
+  @State showControls: boolean = true;
   private controller: XComponentController = new XComponentController();
+  private hudTimer: number = -1;
+  private hideTimer: number = -1;
 
   aboutToAppear(): void {
     const params = router.getParams() as Record<string, string>;
@@ -23,6 +28,73 @@ struct Player {
       const ctx = getContext(this) as common.UIAbilityContext;
       NativeBridge.setRoots(ctx.filesDir, ctx.cacheDir);
     }
+    this.applyOrientation();
+  }
+
+  // Games are landscape: ask the window to rotate for the lifetime of this page.
+  private async applyOrientation(): Promise<void> {
+    try {
+      const win = await window.getLastWindow(getContext(this));
+      await win.setPreferredOrientation(window.Orientation.LANDSCAPE);
+    } catch (e) {
+      DeckLog.append(getContext(this) as common.UIAbilityContext,
+        'orientation landscape failed ' + JSON.stringify(e));
+    }
+  }
+
+  private restoreOrientation(): void {
+    try {
+      window.getLastWindow(getContext(this)).then((win: window.Window) => {
+        win.setPreferredOrientation(window.Orientation.PORTRAIT);
+      });
+    } catch (e) {
+      // leaving a page must never throw
+    }
+  }
+
+  private startHud(): void {
+    if (this.hudTimer !== -1) {
+      return;
+    }
+    this.refreshHud();
+    this.hudTimer = setInterval(() => { this.refreshHud(); }, 1000);
+  }
+
+  private stopHud(): void {
+    if (this.hudTimer !== -1) {
+      clearInterval(this.hudTimer);
+      this.hudTimer = -1;
+    }
+    if (this.hideTimer !== -1) {
+      clearTimeout(this.hideTimer);
+      this.hideTimer = -1;
+    }
+  }
+
+  private refreshHud(): void {
+    try {
+      const s = JSON.parse(NativeBridge.stats()) as EngineStats;
+      const fps = s.fps !== undefined ? s.fps.toFixed(1) : '-';
+      const p50 = s.p50 !== undefined ? s.p50.toFixed(1) : '-';
+      const p99 = s.p99 !== undefined ? s.p99.toFixed(1) : '-';
+      let mem = '-';
+      if (s.rssKb !== undefined && s.rssKb > 0) {
+        mem = (s.rssKb / 1024).toFixed(0) + ' MB';
+      }
+      this.hud = fps + ' fps · p50 ' + p50 + ' ms · p99 ' + p99 + ' ms · ' + mem;
+    } catch (e) {
+      this.hud = '';
+    }
+  }
+
+  private scheduleHideControls(): void {
+    if (this.hideTimer !== -1) {
+      clearTimeout(this.hideTimer);
+    }
+    this.hideTimer = setTimeout(() => {
+      this.showControls = false;
+      this.hideTimer = -1;
+    }, 3500);
   }
 
   startGame(): void {
@@ -39,6 +111,8 @@ struct Player {
         this.running = true;
         this.message = '';
         LibraryStore.get().touch(this.titleId);
+        this.startHud();
+        this.scheduleHideControls();
       } else if (code === -2) {
         this.message = '未检测到兼容层引擎（libS2AEngine.so）';
       } else if (code === -3) {
@@ -55,25 +129,45 @@ struct Player {
     }
   }
 
+  // Rotation / window resize changes the swapchain geometry: rebuild the
+  // session so the engine picks up the new extent instead of showing a
+  // stretched last frame.
+  private restartForResize(): void {
+    if (!this.running) {
+      return;
+    }
+    this.stopGame();
+    this.message = '正在重新适配画面…';
+    this.startGame();
+  }
+
   stopGame(): void {
     if (this.running) {
+      if (this.hud.length > 0) {
+        DeckLog.append(getContext(this) as common.UIAbilityContext, 'stats ' + this.hud);
+      }
       NativeBridge.stop();
       this.running = false;
     }
+    this.stopHud();
+    this.hud = '';
   }
 
   onPageHide(): void {
     this.stopGame();
+    this.restoreOrientation();
   }
 
   aboutToDisappear(): void {
     this.stopGame();
+    this.restoreOrientation();
   }
 
   build() {
     Stack() {
       XComponent({ id: 'nxdeck_surface', type: XComponentType.SURFACE, controller: this.controller })
         .onLoad(() => { this.startGame(); })
+        .onAreaChange((oldArea: Area, newArea: Area) => { this.restartForResize(); })
         .width('100%')
         .height('100%')
 
@@ -88,19 +182,36 @@ struct Player {
         .alignItems(HorizontalAlign.Center)
       }
 
-      Row() {
-        Button('返回')
-          .backgroundColor('#66000000')
-          .onClick(() => {
-            this.stopGame();
-            router.back();
-          })
+      if (this.hud.length > 0 && this.showControls) {
+        Row() {
+          Text(this.hud)
+            .fontSize(11).fontColor('#D7E4F5')
+            .padding({ left: 10, right: 10, top: 6, bottom: 6 })
+            .borderRadius(8)
+            .backgroundColor('#66000000')
+        }
+        .width('100%')
+        .justifyContent(FlexAlign.End)
+        .padding({ right: 16, top: 12 })
+        .hitTestBehavior(HitTestMode.Transparent)
       }
-      .width('100%')
-      .padding({ left: 16, top: 12 })
-      .alignItems(VerticalAlign.Top)
+
+      if (this.showControls) {
+        Row() {
+          Button('返回')
+            .backgroundColor('#66000000')
+            .onClick(() => {
+              this.stopGame();
+              router.back();
+            })
+        }
+        .width('100%')
+        .padding({ left: 16, top: 12 })
+        .alignItems(VerticalAlign.Top)
+      }
     }
     .width('100%').height('100%')
     .backgroundColor(Color.Black)
+    .onClick(() => { this.showControls = !this.showControls; })
   }
 }

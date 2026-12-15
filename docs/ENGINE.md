@@ -90,3 +90,31 @@ typedef struct NxEngineApi {
 
 用途：在真机上验证 M2 的生命周期（安装 → 启动会话 → 停止 → 卸载）与 NAPI/XComponent 链路；
 它不是可玩游戏引擎。替换为真实引擎的方法见上文「两条接入路线」。
+
+## 6. 可选导出：性能统计（nx_engine_stats）
+
+引擎**可以**额外导出：
+
+```c
+extern "C" const char* nx_engine_stats(void);   /* JSON，调用方不释放 */
+```
+
+宿主发现该符号就原样转发，并补上进程 RSS：
+
+```json
+{"engine":"vkdemo","frames":189,"fps":30.1,"p50":33.1,"p99":35.0,"extent":"1280x2598","transform":1,"rssKb":412345}
+```
+
+运行页每秒读一次（`NativeBridge.stats()`），显示 HUD，退出时写 `nxdeck.log` 的 `stats ...` 行。
+没有该符号时宿主只返回 `{"rssKb":N}`，UI 显示 `-`，不影响启动。
+
+实现建议：用 present 间隔的环形缓冲（`vkdemo` 取 600 帧）算均值与分位数；
+不要拿「帧计数 / 墙钟」估算，否则 `vkQueueWaitIdle` 的等待会被平均掉，看不出抖动。
+
+## 7. 横屏与尺寸变化
+
+- 运行页进入时 `setPreferredOrientation(LANDSCAPE)`，离开时恢复 `PORTRAIT`；
+- 旋转会让交换链 out-of-date：引擎遇到 `VK_ERROR_OUT_OF_DATE_KHR` 停循环并写 `vk.log`，
+  运行页在 `onAreaChange` 里 stop → start 重建会话；
+- `vkdemo` 的 `init` 复用已创建的 `VkInstance`（不会每次旋转都新建实例）。引擎作者若实现真实后端，
+  建议同样把「进程级资源」与「会话级资源」分开，避免重建会话时反复初始化驱动。

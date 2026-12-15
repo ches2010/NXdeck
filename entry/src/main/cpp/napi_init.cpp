@@ -53,6 +53,13 @@ static napi_value Stop(napi_env env, napi_callback_info info) {
     return nullptr;
 }
 
+static napi_value EngineStats(napi_env env, napi_callback_info info) {
+    std::string json = nx_engine_stats_json();
+    napi_value out = nullptr;
+    napi_create_string_utf8(env, json.c_str(), json.size(), &out);
+    return out;
+}
+
 static napi_value Version(napi_env env, napi_callback_info info) {
     std::string v = nx_host_version();
     napi_value out = nullptr;
@@ -66,6 +73,7 @@ static napi_value Init(napi_env env, napi_value exports) {
         {"engineInfo", nullptr, EngineInfo, nullptr, nullptr, nullptr, napi_default, nullptr},
         {"start", nullptr, Start, nullptr, nullptr, nullptr, napi_default, nullptr},
         {"stop", nullptr, Stop, nullptr, nullptr, nullptr, napi_default, nullptr},
+        {"engineStats", nullptr, EngineStats, nullptr, nullptr, nullptr, napi_default, nullptr},
         {"version", nullptr, Version, nullptr, nullptr, nullptr, napi_default, nullptr}
     };
     napi_define_properties(env, exports, sizeof(desc) / sizeof(desc[0]), desc);

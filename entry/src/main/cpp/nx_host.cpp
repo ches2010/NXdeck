@@ -6,6 +6,7 @@
 
 #include <dlfcn.h>
 #include <cstdio>
+#include <unistd.h>
 #include <cstdlib>
 #include <cstring>
 #include <sstream>
@@ -20,6 +21,7 @@ static const NxEngineApi* g_api = nullptr;
 static std::string g_engine_name;
 static std::string g_files_root;
 static std::string g_cache_root;
+static void* g_engine_handle = nullptr;
 
 static const char* kCandidates[] = {
     "libS2AEngine.so",
@@ -54,6 +56,7 @@ static const NxEngineApi* resolve_engine(const char* engine_id) {
             }
         }
         g_api = api;
+        g_engine_handle = handle;
         g_engine_name = name;
         OH_LOG_INFO(LOG_APP, "nxhost: engine %{public}s selected", name);
         return api;
@@ -172,6 +175,53 @@ int nx_start(const char* title_id, const char* surface_id, const char* engine_id
     return 0;
 }
 
+static long nx_read_rss_kb() {
+    FILE* f = fopen("/proc/self/statm", "r");
+    if (f == nullptr) {
+        return -1;
+    }
+    long totalPages = 0;
+    long residentPages = 0;
+    long kb = -1;
+    if (fscanf(f, "%ld %ld", &totalPages, &residentPages) == 2) {
+        long page = sysconf(_SC_PAGESIZE);
+        if (page > 0) {
+            kb = residentPages * page / 1024;
+        }
+    }
+    fclose(f);
+    return kb;
+}
+
+/* Forwards the engine's optional nx_engine_stats() JSON and appends process
+ * RSS so one call covers both sides of the performance question. */
+std::string nx_engine_stats_json() {
+    std::string body;
+    if (g_engine_handle != nullptr) {
+        const char* (*statsFn)(void) =
+            reinterpret_cast<const char* (*)(void)>(dlsym(g_engine_handle, "nx_engine_stats"));
+        if (statsFn != nullptr) {
+            const char* text = statsFn();
+            if (text != nullptr) {
+                body = text;
+            }
+        }
+    }
+    std::ostringstream out;
+    if (body.size() < 2 || body.back() != '}') {
+        out << "{\"rssKb\":" << nx_read_rss_kb() << "}";
+        return out.str();
+    }
+    body.pop_back(); /* drop closing brace */
+    if (body.back() != '{') {
+        out << body << ",";
+    } else {
+        out << body;
+    }
+    out << "\"rssKb\":" << nx_read_rss_kb() << "}";
+    return out.str();
+}
+
 void nx_stop() {
     if (g_api != nullptr && g_api->stop != nullptr) {
         g_api->stop();
@@ -179,5 +229,5 @@ void nx_stop() {
 }
 
 std::string nx_host_version() {
-    return "nxhost 0.5.2";
+    return "nxhost 0.6.0";
 }

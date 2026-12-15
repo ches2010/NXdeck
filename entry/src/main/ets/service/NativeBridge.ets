@@ -1,4 +1,4 @@
-import { configure, engineInfo, start, stop, version } from 'libnxhost.so';
+import { configure, engineInfo, engineStats, start, stop, version } from 'libnxhost.so';
 import { EngineInfo } from '../model/Engine';
 
 const EMPTY: EngineInfo = { present: false, name: 'none', version: '', abi: 0 };
@@ -22,6 +22,14 @@ export class NativeBridge {
       return EMPTY;
     } catch (e) {
       return EMPTY;
+    }
+  }
+
+  static stats(): string {
+    try {
+      return engineStats() as string;
+    } catch (e) {
+      return '{}';
     }
   }
 

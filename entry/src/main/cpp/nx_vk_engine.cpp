@@ -14,6 +14,7 @@
 #include <vulkan/vulkan.h>
 #include <vulkan/vulkan_ohos.h>
 
+#include <algorithm>
 #include <atomic>
 #include <chrono>
 #include <cmath>
@@ -44,6 +45,12 @@ static std::thread g_thread;
 static std::atomic<uint32_t> g_frame{0};
 static VkExtent2D g_extent = {0, 0};
 static VkSurfaceTransformFlagBitsKHR g_transform = VK_SURFACE_TRANSFORM_IDENTITY_BIT_KHR;
+
+// Present-interval ring buffer for the performance HUD (microseconds).
+static const int kDtSamples = 600;
+static uint32_t g_dt[kDtSamples];
+static int g_dt_n = 0;
+static int g_dt_i = 0;
 static VkFormat g_format = VK_FORMAT_B8G8R8A8_UNORM;
 static std::string g_log_path;
 
@@ -206,6 +213,10 @@ static int vk_init(const NxEngineConfig* config) {
         g_log_path = dir + "/vk.log";
     }
     vlog("init abi=%u", config != nullptr ? config->abi_version : 0u);
+    if (g_inst != VK_NULL_HANDLE) {
+        vlog("init reuse instance");
+        return NX_OK;
+    }
     if (!create_instance()) return NX_ERR_ENGINE;
     if (!pick_physical_device()) return NX_ERR_ENGINE;
     return NX_OK;
@@ -469,6 +480,7 @@ static void clear_patch(VkCommandBuffer cmd, const NxPatch& p) {
 
 static void render_loop() {
     uint32_t frames = 0;
+    auto last = std::chrono::steady_clock::now();
     while (g_run.load()) {
         uint32_t idx = 0;
         VkResult ar = vkAcquireNextImageKHR(g_dev, g_swap, 200000000ull, g_img_sem,
@@ -537,6 +549,16 @@ static void render_loop() {
             break;
         }
         vkQueueWaitIdle(g_queue);
+        auto now = std::chrono::steady_clock::now();
+        uint32_t dtUs = (uint32_t)std::chrono::duration_cast<std::chrono::microseconds>(now - last).count();
+        last = now;
+        if (dtUs > 0) {
+            g_dt[g_dt_i] = dtUs;
+            g_dt_i = (g_dt_i + 1) % kDtSamples;
+            if (g_dt_n < kDtSamples) {
+                g_dt_n++;
+            }
+        }
         g_frame.fetch_add(1);
         frames++;
         if (frames == 1) {
@@ -600,6 +622,8 @@ static int vk_session_start(const NxSessionConfig* session, void* native_window)
     }
     g_run = true;
     g_frame = 0;
+    g_dt_n = 0;
+    g_dt_i = 0;
     g_thread = std::thread(render_loop);
     vlog("session started");
     return NX_OK;
@@ -623,7 +647,41 @@ static void vk_shutdown(void) {
 }
 
 static const char* vk_version(void) {
-    return "vkdemo 0.7.0";
+    return "vkdemo 0.8.0";
+}
+
+/* Optional engine export consumed by the host (nxhost resolves it with dlsym).
+ * Returns a JSON object; the host adds its own process RSS. */
+extern "C" const char* nx_engine_stats(void) {
+    static char buf[512];
+    double fps = 0.0;
+    double p50 = 0.0;
+    double p99 = 0.0;
+    if (g_dt_n > 0) {
+        std::vector<uint32_t> v(g_dt, g_dt + g_dt_n);
+        std::sort(v.begin(), v.end());
+        double sum = 0.0;
+        for (uint32_t x : v) {
+            sum += (double)x;
+        }
+        double mean = sum / (double)g_dt_n;
+        fps = mean > 0.0 ? 1000000.0 / mean : 0.0;
+        p50 = (double)v[g_dt_n / 2] / 1000.0;
+        int p99i = (int)((double)g_dt_n * 0.99);
+        if (p99i >= g_dt_n) {
+            p99i = g_dt_n - 1;
+        }
+        if (p99i < 0) {
+            p99i = 0;
+        }
+        p99 = (double)v[p99i] / 1000.0;
+    }
+    snprintf(buf, sizeof(buf),
+             "{\"engine\":\"vkdemo\",\"frames\":%u,\"fps\":%.1f,\"p50\":%.1f,\"p99\":%.1f,"
+             "\"extent\":\"%ux%u\",\"transform\":%d}",
+             g_frame.load(), fps, p50, p99, (unsigned)g_extent.width,
+             (unsigned)g_extent.height, (int)g_transform);
+    return buf;
 }
 
 static const NxEngineApi g_vk_api = {
