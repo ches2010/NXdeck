@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: Apache-2.0
 #include "elf_loader.h"
 
+#include "hle_table.h"
+
 #include <dlfcn.h>
 #include <elf.h>
 #include <sys/mman.h>
@@ -71,6 +73,10 @@ void* DefaultResolve(const char* name, void* user) {
         return nullptr;
     }
     void* found = dlsym(RTLD_DEFAULT, name);
+    if (found != nullptr) {
+        return found;
+    }
+    found = HleResolve(name);   // emulated host functions win over the libc fallback
     if (found != nullptr) {
         return found;
     }

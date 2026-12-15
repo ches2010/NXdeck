@@ -58,6 +58,7 @@ set_target_properties(nxguesttest PROPERTIES C_VISIBILITY_PRESET default)
 add_library(nxnaotengine SHARED
     nx_aot_engine.cpp
     nx_aot/elf_loader.cpp
+    nx_aot/hle_table.cpp
 )
 
 # Embed the guest test module so aottest never reads a .so from the HAP.

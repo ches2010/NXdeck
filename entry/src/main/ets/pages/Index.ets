@@ -90,6 +90,45 @@ struct Index {
     }
   }
 
+  async importEngine(): Promise<void> {
+    try {
+      const picker_ = new picker.DocumentViewPicker();
+      const opts = new picker.DocumentSelectOptions();
+      opts.maxSelectNumber = 1;
+      opts.fileSuffixFilters = ['.so'];
+      const uris = await picker_.select(opts);
+      if (uris.length === 0) {
+        this.notice = '已取消';
+        return;
+      }
+      const ctx = getContext(this) as common.UIAbilityContext;
+      const dir = ctx.filesDir + '/engines';
+      if (!fs.accessSync(dir)) {
+        fs.mkdirSync(dir, true);
+      }
+      const uri = uris[0];
+      let name = uri.substring(uri.lastIndexOf('/') + 1);
+      if (name.length <= 3 || name.substring(name.length - 3) !== '.so') {
+        name = 'engine_' + Date.now() + '.so';
+      }
+      const target = dir + '/' + name;
+      if (fs.accessSync(target)) {
+        fs.unlinkSync(target);
+      }
+      const src = fs.openSync(uri, fs.OpenMode.READ_ONLY);
+      try {
+        fs.copyFileSync(src.fd, target);
+      } finally {
+        fs.closeSync(src);
+      }
+      DeckLog.append(ctx, 'engine import ' + name);
+      this.refresh();
+      this.notice = '已导入 ' + name + '，点「引擎全部自检」验证';
+    } catch (e) {
+      this.notice = '导入失败：' + JSON.stringify(e);
+    }
+  }
+
   probeAll(): void {
     const list = this.engineList();
     if (list.length === 0) {
@@ -316,10 +355,14 @@ struct Index {
             .fontSize(11).fontColor('#8FA3B8').margin({ top: 3 })
           if (this.engineList().length > 0) {
             ForEach(this.engineList(), (e: EngineEntry) => {
-              Text('· ' + e.id + '  ' + e.version + '  (' + e.name + ')')
+              Text('· ' + e.id + '  ' + e.version + '  (' + e.name + ' · ' +
+                (e.source !== undefined ? e.source : 'builtin') + ')')
                 .fontSize(11).fontColor('#C6D2E4').margin({ top: 4 })
             }, (e: EngineEntry) => e.name)
           }
+          Button('导入引擎库(.so)')
+            .margin({ top: 10 })
+            .onClick(() => { this.importEngine(); })
         }
         .alignItems(HorizontalAlign.Start)
         .width('100%').padding(16).borderRadius(16).backgroundColor('#13223A')

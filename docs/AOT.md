@@ -101,6 +101,18 @@ tls tpidr_el0=0x... delta=2722129640 kind=dynamic(dlopen module; static offset n
 `dlsym(RTLD_DEFAULT, "memcpy")` 取不到。v0.9.3 起 `DefaultResolve()` 在 RTLD_DEFAULT 失败后
 再查一次 `dlopen("libc.so")` 的句柄，并把仍未解析的名字写进日志，方便规划 HLE 表。
 
+## HLE 基础表（v0.10.0）
+
+`unresolved` 剩余的三类符号来自编译器运行时，不在 OHOS libc 里：
+
+```
+carrier unresolved: __register_frame_info,__at_fini,__deregister_frame_info
+```
+
+`nx_aot/hle_table.cpp` 用一个**显式小表**把它们映射成 no-op（含 `*_bases`、`__cxa_finalize`），
+解析顺序为 `RTLD_DEFAULT → HLE 表 → libc 句柄`。这样 guest 调用不会跳到地址 0，
+同时表里每一项都可审计——真实引擎接进来时，`nvn*`、`nn::os`、libc shim 都加在这张表里。
+
 ## 已知限制
 
 1. **只覆盖 RELA 子集**（RELATIVE / GLOB_DAT / JUMP_SLOT / ABS64）；TLS 相关重定位（`TLS_TPREL64`、`TLSDESC`）尚未处理；

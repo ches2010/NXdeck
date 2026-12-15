@@ -118,3 +118,25 @@ extern "C" const char* nx_engine_stats(void);   /* JSON，调用方不释放 */
   运行页在 `onAreaChange` 里 stop → start 重建会话；
 - `vkdemo` 的 `init` 复用已创建的 `VkInstance`（不会每次旋转都新建实例）。引擎作者若实现真实后端，
   建议同样把「进程级资源」与「会话级资源」分开，避免重建会话时反复初始化驱动。
+
+## 8. 外置引擎投放（M5）
+
+不必重新构建 HAP：把引擎 `.so` 放进应用沙箱的 `files/engines/` 即可。
+
+- **位置**：`<filesDir>/engines/*.so`（设置页「导入引擎库(.so)」会用文件选择器复制到这里）
+- **命名**：任意 `*.so`；建议保留上游文件名（如 `libS2AEngine.so`），方便对照
+- **装载顺序**：内置候选（`libS2AEngine.so` → `libnxengine.so` → `libnxvkengine.so` → `libnxnaotengine.so`）
+  先试，再按文件名排序试外置；同 id 时内置优先
+- **路由**：`.nxpack` 的 `engine` 字段仍按 `nx_engine_ids()` 精确匹配（逗号分隔、逐项比较，不再子串匹配）
+- **校验**：`dlopen` 失败、`nx_engine_get_api` 缺失、`abi_version != 1` 都会跳过并在日志里留痕
+- **可见性**：设置页与诊断列出每个引擎的 `source`（`builtin` / `external`）和路径
+
+自检流程：
+
+1. 设置 → 导入引擎库(.so) → 选上游产物；
+2. 点「引擎全部自检」：`✓ <id> N ms` 即表示 ABI 与依赖都通；
+3. 若失败，`nxdeck.log` 有 `engine import` 记录，`aot.log`/`vk.log` 有引擎自身日志，
+   诊断导出会一起带出。
+
+> 注意：`dlopen` 来自 `files/` 的 `.so` 依赖同一套命名空间限制。如果上游产物还依赖它自己的
+> 兄弟 `.so`，请一并导入并把 `DT_NEEDED` 名字对齐（当前宿主不递归加载依赖，见 `docs/AOT.md`）。

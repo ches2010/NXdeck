@@ -4,7 +4,10 @@
 // shell still builds and runs, reporting NX_ERR_NO_ENGINE / NX_ERR_ENGINE_MATCH.
 #include "nx_host.h"
 
+#include <dirent.h>
 #include <dlfcn.h>
+
+#include <algorithm>
 #include <chrono>
 #include <cstdio>
 #include <unistd.h>
@@ -12,6 +15,7 @@
 #include <cstring>
 #include <sstream>
 #include <string>
+#include <vector>
 
 #include <hilog/log.h>
 #include <native_window/external_window.h>
@@ -23,6 +27,7 @@ static std::string g_engine_name;
 static std::string g_files_root;
 static std::string g_cache_root;
 static void* g_engine_handle = nullptr;
+static std::string g_engines_dir;   // <files>/engines: user-supplied engine .so
 
 static const char* kCandidates[] = {
     "libS2AEngine.so",
@@ -31,36 +36,133 @@ static const char* kCandidates[] = {
     "libnxnaotengine.so"
 };
 
-static const NxEngineApi* resolve_engine(const char* engine_id) {
+
+// ---- engine inventory -------------------------------------------------------
+// Built-in engines ship inside the HAP (loaded by bare name); external ones are
+// dropped into <files>/engines/*.so so a real engine can be tried without
+// rebuilding the app.
+
+static std::vector<std::string> list_external_engines() {
+    std::vector<std::string> out;
+    if (g_engines_dir.empty()) {
+        return out;
+    }
+    DIR* dir = opendir(g_engines_dir.c_str());
+    if (dir == nullptr) {
+        return out;
+    }
+    struct dirent* entry = nullptr;
+    while ((entry = readdir(dir)) != nullptr) {
+        std::string name(entry->d_name);
+        if (name.size() <= 3 || name.compare(name.size() - 3, 3, ".so") != 0) {
+            continue;
+        }
+        out.push_back(g_engines_dir + "/" + name);
+    }
+    closedir(dir);
+    std::sort(out.begin(), out.end());
+    return out;
+}
+
+static bool ids_contains(const char* ids, const char* want) {
+    if (ids == nullptr || want == nullptr || want[0] == '\0') {
+        return false;
+    }
+    const size_t want_len = strlen(want);
+    const char* p = ids;
+    while (*p != '\0') {
+        const char* comma = strchr(p, ',');
+        size_t len = comma != nullptr ? (size_t)(comma - p) : strlen(p);
+        while (len > 0 && (*p == ' ' || *p == '\t')) { ++p; --len; }
+        while (len > 0 && (p[len - 1] == ' ' || p[len - 1] == '\t')) { --len; }
+        if (len == want_len && strncmp(p, want, want_len) == 0) {
+            return true;
+        }
+        if (comma == nullptr) {
+            break;
+        }
+        p = comma + 1;
+    }
+    return false;
+}
+
+struct EngineProbeInfo {
+    std::string label;      // file name shown in the UI
+    std::string path;       // absolute path (external) or bare name (builtin)
+    std::string id;
+    std::string version;
+    uint32_t abi = 0;
+    bool external = false;
+    bool ok = false;
+};
+
+static void probe_engine_file(const char* path, bool external, std::vector<EngineProbeInfo>& out) {
+    EngineProbeInfo info;
+    info.path = path;
+    info.external = external;
+    const char* slash = strrchr(path, '/');
+    info.label = slash != nullptr ? std::string(slash + 1) : std::string(path);
+    void* handle = dlopen(path, RTLD_NOW | RTLD_LOCAL);
+    if (handle == nullptr) {
+        out.push_back(info);
+        return;
+    }
+    NxGetEngineApiFn getApi = reinterpret_cast<NxGetEngineApiFn>(dlsym(handle, "nx_engine_get_api"));
+    const NxEngineApi* api = getApi != nullptr ? getApi() : nullptr;
+    if (api == nullptr || api->abi_version != NX_ENGINE_ABI_VERSION) {
+        dlclose(handle);
+        out.push_back(info);
+        return;
+    }
+    const char* (*idsFn)(void) = reinterpret_cast<const char* (*)(void)>(dlsym(handle, "nx_engine_ids"));
+    info.id = (idsFn != nullptr && idsFn() != nullptr) ? std::string(idsFn()) : std::string("(none)");
+    info.version = api->version != nullptr ? std::string(api->version()) : std::string();
+    info.abi = api->abi_version;
+    info.ok = true;
+    out.push_back(info);
+    dlclose(handle);
+}
+
+static void collect_engines(std::vector<EngineProbeInfo>& out) {
     for (const char* name : kCandidates) {
-        void* handle = dlopen(name, RTLD_NOW | RTLD_LOCAL);
+        probe_engine_file(name, false, out);
+    }
+    for (const auto& path : list_external_engines()) {
+        probe_engine_file(path.c_str(), true, out);
+    }
+}
+
+static const NxEngineApi* resolve_engine(const char* engine_id) {
+    const bool routed = engine_id != nullptr && engine_id[0] != '\0';
+    std::vector<std::string> paths;
+    for (const char* name : kCandidates) {
+        paths.push_back(std::string(name));
+    }
+    for (const auto& path : list_external_engines()) {
+        paths.push_back(path);
+    }
+    for (const auto& path : paths) {
+        void* handle = dlopen(path.c_str(), RTLD_NOW | RTLD_LOCAL);
         if (handle == nullptr) {
             continue;
         }
         NxGetEngineApiFn getApi = reinterpret_cast<NxGetEngineApiFn>(dlsym(handle, "nx_engine_get_api"));
-        if (getApi == nullptr) {
-            dlclose(handle);
-            continue;
-        }
-        const NxEngineApi* api = getApi();
+        const NxEngineApi* api = getApi != nullptr ? getApi() : nullptr;
         if (api == nullptr || api->abi_version != NX_ENGINE_ABI_VERSION) {
             dlclose(handle);
             continue;
         }
-        if (engine_id != nullptr && engine_id[0] != '\0') {
+        if (routed) {
             const char* (*idsFn)(void) = reinterpret_cast<const char* (*)(void)>(dlsym(handle, "nx_engine_ids"));
-            if (idsFn != nullptr) {
-                const char* ids = idsFn();
-                if (ids == nullptr || strstr(ids, engine_id) == nullptr) {
-                    dlclose(handle);
-                    continue;
-                }
+            if (idsFn != nullptr && !ids_contains(idsFn(), engine_id)) {
+                dlclose(handle);
+                continue;
             }
         }
         g_api = api;
         g_engine_handle = handle;
-        g_engine_name = name;
-        OH_LOG_INFO(LOG_APP, "nxhost: engine %{public}s selected", name);
+        g_engine_name = path;
+        OH_LOG_INFO(LOG_APP, "nxhost: engine %{public}s selected", path.c_str());
         return api;
     }
     return nullptr;
@@ -72,6 +174,9 @@ void nx_configure(const char* files_root, const char* cache_root) {
     }
     if (cache_root != nullptr) {
         g_cache_root = cache_root;
+    }
+    if (files_root != nullptr) {
+        g_engines_dir = g_files_root + "/engines";
     }
 }
 
@@ -99,46 +204,42 @@ static std::string json_escape(const char* text) {
 /* Reports every loadable candidate, not just the first one: with routing the
  * shell can hold several engines at once (demo + graphics + real backend). */
 std::string nx_engine_info_json() {
+    std::vector<EngineProbeInfo> engines;
+    collect_engines(engines);
+
+    std::ostringstream out;
+    std::ostringstream list;
+    bool present = false;
     std::string firstName = "none";
     std::string firstVersion;
     uint32_t firstAbi = 0;
-    bool present = false;
     bool firstEntry = true;
-    std::ostringstream engines;
-    for (const char* name : kCandidates) {
-        void* handle = dlopen(name, RTLD_NOW | RTLD_LOCAL);
-        if (handle == nullptr) {
+    for (const auto& e : engines) {
+        if (!e.ok) {
             continue;
         }
-        NxGetEngineApiFn getApi = reinterpret_cast<NxGetEngineApiFn>(dlsym(handle, "nx_engine_get_api"));
-        const NxEngineApi* api = getApi != nullptr ? getApi() : nullptr;
-        if (api == nullptr || api->abi_version != NX_ENGINE_ABI_VERSION) {
-            dlclose(handle);
-            continue;
-        }
-        const char* (*idsFn)(void) = reinterpret_cast<const char* (*)(void)>(dlsym(handle, "nx_engine_ids"));
-        std::string ids = (idsFn != nullptr && idsFn() != nullptr) ? std::string(idsFn()) : std::string();
-        std::string ver = api->version != nullptr ? std::string(api->version()) : std::string();
         if (!firstEntry) {
-            engines << ",";
+            list << ",";
         }
         firstEntry = false;
-        engines << "{\"name\":\"" << json_escape(name) << "\",\"id\":\"" << json_escape(ids.c_str())
-                << "\",\"version\":\"" << json_escape(ver.c_str()) << "\",\"abi\":" << api->abi_version << "}";
+        list << "{\"name\":\"" << json_escape(e.label.c_str()) << "\""
+             << ",\"id\":\"" << json_escape(e.id.c_str()) << "\""
+             << ",\"version\":\"" << json_escape(e.version.c_str()) << "\""
+             << ",\"abi\":" << e.abi
+             << ",\"source\":\"" << (e.external ? "external" : "builtin") << "\""
+             << ",\"path\":\"" << json_escape(e.path.c_str()) << "\"}";
         if (!present) {
             present = true;
-            firstName = name;
-            firstVersion = ver;
-            firstAbi = api->abi_version;
+            firstName = e.label;
+            firstVersion = e.version;
+            firstAbi = e.abi;
         }
-        dlclose(handle);
     }
-    std::ostringstream out;
     out << "{\"present\":" << (present ? "true" : "false")
         << ",\"name\":\"" << json_escape(firstName.c_str()) << "\""
         << ",\"version\":\"" << json_escape(firstVersion.c_str()) << "\""
         << ",\"abi\":" << firstAbi
-        << ",\"engines\":[" << engines.str() << "]}";
+        << ",\"engines\":[" << list.str() << "]}";
     return out.str();
 }
 
@@ -262,5 +363,5 @@ void nx_stop() {
 }
 
 std::string nx_host_version() {
-    return "nxhost 0.7.0";
+    return "nxhost 0.8.0";
 }

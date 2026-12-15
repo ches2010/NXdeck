@@ -103,7 +103,7 @@ Apache-2.0
 - **M0 平台壳**（已完成）：游戏库 / 导入 / 设置 / 运行页 / 原生桥；CI 用华为 Command Line Tools 构建未签名 HAP 并自动发 Release。
 - **M1 引擎适配**（已完成）：契约 `nx_engine_api.h`（ABI v1）+ 宿主 `dlopen` + 内置参考演示引擎 `libnxengine.so`（`nxdemo`，走通 init/start/stop，不渲染）；真实引擎（S2Arm / NX2Harmony）按 `docs/ENGINE.md` 接入，适配器模板见 `engine-adapter/`。
 - **M2 真机闭环**（已完成，2026-12-15 真机验证）：安装 → 运行 → 卸载 在 HarmonyOS 7 真机跑通。
-- **M4 AOT 载体**（v0.9.0）：
+- **M4 AOT 载体 / M5 外置引擎**（v0.10.0）：
   - 引擎路由：`.nxpack` 的 `engine` 字段 → 引擎 `nx_engine_ids()` 匹配，不匹配返回 `NX_ERR_ENGINE_MATCH (-5)`；
   - 参考图形引擎 `vkdemo`（`libnxvkengine.so`）：XComponent → OHNativeWindow → Vulkan swapchain → 清屏上屏，**真机渲染 228 帧**；v0.6.0 朝向测试卡真机**正立**（红上/绿左/黄右/蓝下 + 16:9 居中，截图确认）；
   - 诊断导出：引擎信息、库索引、`nxdeck.log`、`vk.log`（引擎阶段日志）；
@@ -111,6 +111,7 @@ Apache-2.0
   - 引擎清单：设置页与诊断列出**所有**可装载引擎（id / 版本 / 文件名），不只第一个；
   - 性能 HUD：运行页显示 fps / p50 / p99 / RSS（宿主 + 引擎统计合并），退出时写入日志；
   - 引擎自检：详情页一键 init/shutdown（不建会话），设置页可对全部引擎批量自检；
+  - **外置引擎投放**：设置页导入 `.so` 到 `files/engines/`，宿主按「内置 → 外置」顺序装载，清单标 `builtin`/`external`；
   - AOT 载体 `aottest`：16 KB 分段映射 + W^X 校验 + RELA 重定位 + musl TLS 探测，用自研测试模块验证「装载→重定位→调用」全链路（见 `docs/AOT.md`）；
   - 横屏：运行页切横屏，按 `currentExtent` 直接排版（不自转，`transform` 仅记录）；尺寸变化 600 ms 防抖后重建会话；前后台切换保持横屏；控件 3.5 秒自动隐藏、点按唤出；
   - 待做：快照/存档（需真实引擎状态接口）、帧率/内存采样、崩溃堆栈。

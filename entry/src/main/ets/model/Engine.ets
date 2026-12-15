@@ -3,6 +3,8 @@ export interface EngineEntry {
   id: string;
   version: string;
   abi: number;
+  source?: string;   // "builtin" (inside the HAP) or "external" (<files>/engines)
+  path?: string;
 }
 
 export interface EngineInfo {
