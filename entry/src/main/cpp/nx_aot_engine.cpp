@@ -15,6 +15,7 @@
 #include <string>
 #include <vector>
 
+#include "guest_module_blob.h"
 #include "nx_aot/elf_loader.h"
 #include "nx_aot/tls_probe.h"
 
@@ -77,25 +78,37 @@ static void ProbeTls() {
 }
 
 static bool SelfTest() {
-    std::string dir = OwnDirectory();
-    if (dir.empty()) {
-        g_load_error = "cannot locate own module directory";
-        alog("selftest failed: %s", g_load_error.c_str());
-        return false;
-    }
-    std::string path = dir + "/libnxguesttest.so";
     std::string error;
-    if (!g_module.Load(path.c_str(), error)) {
+    std::string origin;
+    bool loaded = false;
+    if (kNxGuestModuleSize > 0) {
+        // Preferred path: the test module is embedded at build time, so nothing
+        // has to exist under the app's filesystem (HAP libs are not real files).
+        loaded = g_module.LoadImage(kNxGuestModule, kNxGuestModuleSize, error);
+        g_module.path = "<embedded>";
+        origin = "embedded";
+    } else {
+        std::string dir = OwnDirectory();
+        if (dir.empty()) {
+            g_load_error = "cannot locate own module directory";
+            alog("selftest failed: %s", g_load_error.c_str());
+            return false;
+        }
+        std::string path = dir + "/libnxguesttest.so";
+        loaded = g_module.Load(path.c_str(), error);
+        origin = path;
+    }
+    if (!loaded) {
         g_load_error = error;
-        alog("selftest load failed (%s): %s", path.c_str(), error.c_str());
+        alog("selftest load failed (%s): %s", origin.c_str(), error.c_str());
         return false;
     }
     g_segments = g_module.segments;
     g_relocs = g_module.relocs.relative + g_module.relocs.glob_dat + g_module.relocs.jump_slot +
                g_module.relocs.absolute;
     g_rwx = g_module.rwx_seen;
-    alog("carrier loaded path=%s segments=%u span=%zu relocs(rel=%u glob=%u jmp=%u abs=%u skipped=%u) rwx=%d",
-         path.c_str(), g_module.segments, g_module.span, g_module.relocs.relative,
+    alog("carrier loaded origin=%s segments=%u span=%zu relocs(rel=%u glob=%u jmp=%u abs=%u skipped=%u) rwx=%d",
+         origin.c_str(), g_module.segments, g_module.span, g_module.relocs.relative,
          g_module.relocs.glob_dat, g_module.relocs.jump_slot, g_module.relocs.absolute,
          g_module.relocs.skipped, g_rwx ? 1 : 0);
     if (g_rwx) {

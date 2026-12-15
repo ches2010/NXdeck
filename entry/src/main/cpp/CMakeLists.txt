@@ -60,7 +60,20 @@ add_library(nxnaotengine SHARED
     nx_aot/elf_loader.cpp
 )
 
-target_include_directories(nxnaotengine PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+# Embed the guest test module so aottest never reads a .so from the HAP.
+add_custom_command(
+    OUTPUT ${CMAKE_CURRENT_BINARY_DIR}/guest_module_blob.h
+    COMMAND ${CMAKE_COMMAND}
+        -DINPUT=$<TARGET_FILE:nxguesttest>
+        -DOUTPUT=${CMAKE_CURRENT_BINARY_DIR}/guest_module_blob.h
+        -P ${CMAKE_CURRENT_SOURCE_DIR}/tools/embed_binary.cmake
+    DEPENDS nxguesttest
+    COMMENT "Embedding guest test module"
+)
+add_custom_target(nxguest_blob DEPENDS ${CMAKE_CURRENT_BINARY_DIR}/guest_module_blob.h)
+add_dependencies(nxnaotengine nxguest_blob)
+
+target_include_directories(nxnaotengine PRIVATE ${CMAKE_CURRENT_SOURCE_DIR} ${CMAKE_CURRENT_BINARY_DIR})
 
 target_link_libraries(nxnaotengine PUBLIC
     ${hilog-lib}

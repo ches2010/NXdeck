@@ -14,6 +14,8 @@
 - 载体**只装载、不翻译**：它不做任何 ARM→ARM 指令改写，也不含任何游戏代码；
 - 自测模块 `guest/guest_module.c` 是本仓库自己写的 6 行函数（`guest_answer`/`guest_sum`/`guest_name`），
   用来验证加载、重定位、调用这条链；
+- 测试模块在构建期被**内嵌**进 `libnxnaotengine.so`（`tools/embed_binary.cmake` 把 `libnxguesttest.so`
+  转成 C 字节数组），因为 HAP 内的原生库并不是文件系统里的真实文件，运行时 `fopen` 拿不到；
 - 真实引擎接进来时，把上游产出的 `.so` 放到同名路径即可，载体代码不需要改。
 
 ## 实现要点
@@ -47,6 +49,17 @@ guest call guest_answer()=42 guest_sum(10)=55
 - `delta` 为负且接近 -272（不同 libc/版本可能略有差异，必须记录实测值）；
 - `rwx=0` 且不报 "carrier produced a writable+executable page"；
 - `guest_answer()=42`、`guest_sum(10)=55` 说明重定位与跨段调用都对。
+
+## 排障记录（v0.9.0 真机）
+
+首次真机自检报 `probe fail aottest init_failed`，且没有生成 `aot.log`。两个原因：
+
+1. **根目录没配置**：`Index` 页从未调用 `setRoots`，只有运行页才调用，导致引擎拿到的 `files_root` 是空串，
+   日志路径退化成 `/logs/aot.log`，`fopen` 失败且静默。
+   修复：`EntryAbility.onCreate` 里统一 `NativeBridge.setRoots(filesDir, cacheDir)`。
+2. **HAP 内的 `.so` 不是文件**：`dladdr()` 得到的是包内路径，`fopen` 打不开。
+   修复：测试模块改为构建期内嵌，走 `Module::LoadImage()`；`Module::Load(path)` 仍保留给真实引擎产物（落在
+   `files/games/<titleId>/` 这类真实路径）。
 
 ## 已知限制
 

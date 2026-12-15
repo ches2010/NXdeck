@@ -58,12 +58,25 @@ bool Module::Load(const char* file_path, std::string& error) {
         error = "null path";
         return false;
     }
-    path = file_path;
     std::vector<uint8_t> file;
     if (!ReadAll(file_path, file)) {
         error = "cannot read module file";
         return false;
     }
+    path = file_path;
+    bool ok = LoadImage(file.data(), file.size(), error);
+    if (!ok) {
+        path.clear();
+    }
+    return ok;
+}
+
+bool Module::LoadImage(const uint8_t* image, size_t size, std::string& error) {
+    if (image == nullptr || size < sizeof(Elf64_Ehdr)) {
+        error = "image too small";
+        return false;
+    }
+    std::vector<uint8_t> file(image, image + size);
     if (file.size() < sizeof(Elf64_Ehdr)) {
         error = "file smaller than ELF header";
         return false;

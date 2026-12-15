@@ -43,6 +43,9 @@ struct Module {
     std::vector<std::string> needed;
 
     bool Load(const char* file_path, std::string& error);
+    // Same carrier, but from an in-memory ELF image (used for build-time
+    // embedded test modules that never exist as files inside the HAP).
+    bool LoadImage(const uint8_t* image, size_t size, std::string& error);
     void* Symbol(const char* name) const;
     void Unload();
 };
