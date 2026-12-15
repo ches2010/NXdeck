@@ -27,7 +27,8 @@ static void* g_engine_handle = nullptr;
 static const char* kCandidates[] = {
     "libS2AEngine.so",
     "libnxengine.so",
-    "libnxvkengine.so"
+    "libnxvkengine.so",
+    "libnxnaotengine.so"
 };
 
 static const NxEngineApi* resolve_engine(const char* engine_id) {

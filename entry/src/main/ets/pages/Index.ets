@@ -90,6 +90,28 @@ struct Index {
     }
   }
 
+  probeAll(): void {
+    const list = this.engineList();
+    if (list.length === 0) {
+      this.logText = '(没有可装载的引擎)';
+      return;
+    }
+    let out = '';
+    for (const e of list) {
+      const r = NativeBridge.probeEngine(e.id);
+      if (r.ok) {
+        const ms = r.ms !== undefined ? r.ms : 0;
+        out += '✓ ' + e.id + '  ' + ms + ' ms\n';
+      } else {
+        const reason = r.reason !== undefined ? r.reason : 'unknown';
+        const code = r.code !== undefined ? ' (' + r.code + ')' : '';
+        out += '✗ ' + e.id + '  ' + reason + code + '\n';
+        DeckLog.append(getContext(this) as common.UIAbilityContext, 'probe fail ' + e.id + ' ' + reason);
+      }
+    }
+    this.logText = out;
+  }
+
   runProbe(): void {
     if (this.selected === null) {
       return;
@@ -114,11 +136,11 @@ struct Index {
     return list;
   }
 
-  readVkLog(ctx: common.UIAbilityContext): string {
+  readLogFile(ctx: common.UIAbilityContext, name: string): string {
     try {
-      const path = ctx.filesDir + '/logs/vk.log';
+      const path = ctx.filesDir + '/logs/' + name;
       if (!fs.accessSync(path)) {
-        return '(no vk.log)';
+        return '(no ' + name + ')';
       }
       return fs.readTextSync(path);
     } catch (e) {
@@ -145,7 +167,8 @@ struct Index {
         text += '  ' + g.titleId + ' ' + g.name + ' ' + g.version + ' engine=' + g.engine + '\n';
       }
       text += '\n--- log ---\n' + log;
-      text += '\n--- vk ---\n' + this.readVkLog(ctx);
+      text += '\n--- vk ---\n' + this.readLogFile(ctx, 'vk.log');
+      text += '\n--- aot ---\n' + this.readLogFile(ctx, 'aot.log');
       const dp = new picker.DocumentViewPicker();
       const opts = new picker.DocumentSaveOptions();
       opts.newFileNames = ['nxdeck-diag.txt'];
@@ -309,6 +332,9 @@ struct Index {
           Button('导出诊断')
             .margin({ top: 6 })
             .onClick(() => { this.exportDiag(); })
+          Button('引擎全部自检')
+            .margin({ top: 6 })
+            .onClick(() => { this.probeAll(); })
           if (this.logText.length > 0) {
             Scroll() {
               Text(this.logText).fontSize(10).fontColor('#C6D2E4')

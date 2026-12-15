@@ -46,3 +46,23 @@ target_link_libraries(nxvkengine PUBLIC
     ${window-lib}
     ${hilog-lib}
 )
+
+# Same-ISA guest test module (self-authored, no game code).
+add_library(nxguesttest SHARED
+    guest/guest_module.c
+)
+set_target_properties(nxguesttest PROPERTIES C_VISIBILITY_PRESET default)
+
+# AOT carrier engine: loads the guest module with 16 KB segments, W^X,
+# RELA relocation and a musl TLS probe. Renders nothing.
+add_library(nxnaotengine SHARED
+    nx_aot_engine.cpp
+    nx_aot/elf_loader.cpp
+)
+
+target_include_directories(nxnaotengine PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+
+target_link_libraries(nxnaotengine PUBLIC
+    ${hilog-lib}
+    ${dl-lib}
+)
