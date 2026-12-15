@@ -43,7 +43,7 @@ NXDeck/
 ## 工程文档
 
 - `docs/PROJECT-LOG.md` —— 工程日志：版本时间线、12 条缺陷的根因与修复、8 项关键决策、CI 统计。
-- `docs/ACCEPTANCE.md` —— 阶段性验收：对照 S2Arm / NX2Harmony 技术报告逐项判定（通过 / 部分 / 未开始），并给出放行边界。
+- `docs/ACCEPTANCE.md` —— 阶段性验收：**以《NXdeck 技术方案书》v1.0 为唯一基准**，按 §2–§13 与 D1–D8 逐条判定，超出/偏离项以 CR-1…CR-7 变更单登记，未达成项列 N1–N7。
 
 ## 验证矩阵（真机，HarmonyOS 7.0.0 / API 26，Maleoon 920）
 
