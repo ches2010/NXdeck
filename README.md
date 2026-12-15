@@ -83,9 +83,13 @@ Apache-2.0
 ## Milestones
 
 - **M0 平台壳**（已完成）：游戏库 / 导入 / 设置 / 运行页 / 原生桥；CI 用华为 Command Line Tools 构建未签名 HAP 并自动发 Release。
-- **M1 引擎适配**（进行中）：契约 `nx_engine_api.h` + 宿主 dlopen 已就位；内置参考演示引擎 `libnxengine.so` 走通 init/start/stop；真实引擎（S2Arm / NX2Harmony）待上游就绪后按 `docs/ENGINE.md` 接入。
-- **M2 真机闭环**（待做，需你的设备）：安装 → 运行 → 卸载 全链路在 HarmonyOS 7 真机验证。
-- **M3 多引擎/多游戏**（规划）：引擎路由、快照/存档、诊断页。
+- **M1 引擎适配**（已完成）：契约 `nx_engine_api.h`（ABI v1）+ 宿主 `dlopen` + 内置参考演示引擎 `libnxengine.so`（`nxdemo`，走通 init/start/stop，不渲染）；真实引擎（S2Arm / NX2Harmony）按 `docs/ENGINE.md` 接入，适配器模板见 `engine-adapter/`。
+- **M2 真机闭环**（已完成，2026-12-15 真机验证）：安装 → 运行 → 卸载 在 HarmonyOS 7 真机跑通。
+- **M3 多引擎 / 诊断**（v0.5.1）：
+  - 引擎路由：`.nxpack` 的 `engine` 字段 → 引擎 `nx_engine_ids()` 匹配，不匹配返回 `NX_ERR_ENGINE_MATCH (-5)`；
+  - 参考图形引擎 `vkdemo`（`libnxvkengine.so`）：XComponent → OHNativeWindow → Vulkan swapchain → 清屏上屏，**真机渲染 228 帧**（见 `docs/VERIFY-vkdemo.md`）；
+  - 诊断导出：引擎信息、库索引、`nxdeck.log`、`vk.log`（引擎阶段日志）；
+  - 待做：快照/存档（需真实引擎状态接口）、帧率/内存采样、崩溃堆栈。
 
 ### M2 真机验证清单
 
