@@ -22,6 +22,7 @@ struct RelocStat {
     uint32_t glob_dat = 0;
     uint32_t jump_slot = 0;
     uint32_t absolute = 0;
+    uint32_t unresolved = 0;
     uint32_t skipped = 0;
 };
 
