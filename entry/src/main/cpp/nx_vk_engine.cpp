@@ -7,6 +7,7 @@
 // Every stage is written to <files_root>/logs/vk.log so the in-app diagnostics
 // export can show exactly where the graphics path stopped on real hardware.
 #include "nx_engine_api.h"
+#include "nx_orient.h"
 
 #include <hilog/log.h>
 #include <native_window/external_window.h>
@@ -42,6 +43,7 @@ static std::atomic<bool> g_run{false};
 static std::thread g_thread;
 static std::atomic<uint32_t> g_frame{0};
 static VkExtent2D g_extent = {0, 0};
+static VkSurfaceTransformFlagBitsKHR g_transform = VK_SURFACE_TRANSFORM_IDENTITY_BIT_KHR;
 static VkFormat g_format = VK_FORMAT_B8G8R8A8_UNORM;
 static std::string g_log_path;
 
@@ -227,9 +229,11 @@ static int build_swapchain(OHNativeWindow* win) {
 
     VkSurfaceCapabilitiesKHR caps = {};
     r = vkGetPhysicalDeviceSurfaceCapabilitiesKHR(g_phys, g_surf, &caps);
-    vlog("stage=caps result=%s min=%u max=%u extent=%ux%u", vk_result_name(r),
+    g_transform = caps.currentTransform;
+    vlog("stage=caps result=%s min=%u max=%u extent=%ux%u transform=%d", vk_result_name(r),
          (unsigned)caps.minImageCount, (unsigned)caps.maxImageCount,
-         (unsigned)caps.currentExtent.width, (unsigned)caps.currentExtent.height);
+         (unsigned)caps.currentExtent.width, (unsigned)caps.currentExtent.height,
+         (int)caps.currentTransform);
     if (r != VK_SUCCESS) return NX_ERR_ENGINE;
 
     uint32_t fmtCount = 0;
@@ -286,6 +290,13 @@ static int build_swapchain(OHNativeWindow* win) {
     vkGetSwapchainImagesKHR(g_dev, g_swap, &imgCount, nullptr);
     std::vector<VkImage> imgs(imgCount);
     vkGetSwapchainImagesKHR(g_dev, g_swap, &imgCount, imgs.data());
+    {
+        int32_t gw = 0, gh = 0;
+        OH_NativeWindow_NativeWindowHandleOpt(win, GET_BUFFER_GEOMETRY, &gw, &gh);
+        vlog("stage=swapchain geometry_now=%dx%d display=%ux%u", (int)gw, (int)gh,
+             (unsigned)nx_orient_display_w(extent.width, extent.height, g_transform),
+             (unsigned)nx_orient_display_h(extent.width, extent.height, g_transform));
+    }
     vlog("stage=swapchain_images count=%u", (unsigned)imgCount);
     if (imgCount == 0) return NX_ERR_ENGINE;
 
@@ -388,6 +399,74 @@ static int build_render_targets() {
     return NX_OK;
 }
 
+struct NxPatch {
+    NxRect r;
+    VkClearColorValue c;
+};
+
+static void add_patch(std::vector<NxPatch>& out, int32_t x, int32_t y, uint32_t w, uint32_t h,
+                      float r, float g, float b) {
+    NxPatch p;
+    p.r.x = x; p.r.y = y; p.r.w = w; p.r.h = h;
+    p.c.float32[0] = r; p.c.float32[1] = g; p.c.float32[2] = b; p.c.float32[3] = 1.0f;
+    out.push_back(p);
+}
+
+// Orientation test card, authored in DISPLAY space and mapped into surface
+// space by nx_orient. Red = top, green = left, yellow = right, blue = bottom:
+// if the card is not upright on screen, the transform mapping is wrong.
+static void scene_patches(std::vector<NxPatch>& out, float phase) {
+    uint32_t dw = nx_orient_display_w(g_extent.width, g_extent.height, g_transform);
+    uint32_t dh = nx_orient_display_h(g_extent.width, g_extent.height, g_transform);
+    if (dw < 64 || dh < 64) return;
+    uint32_t margin = (dw > dh ? dw : dh) / 24;
+    uint32_t cw = dw > margin * 2 ? dw - margin * 2 : dw;
+    uint32_t ch = dh > margin * 2 ? dh - margin * 2 : dh;
+    if ((uint64_t)cw * 9 > (uint64_t)ch * 16) {
+        cw = (uint32_t)((uint64_t)ch * 16 / 9);
+    } else {
+        ch = (uint32_t)((uint64_t)cw * 9 / 16);
+    }
+    int32_t cx = (int32_t)((dw - cw) / 2);
+    int32_t cy = (int32_t)((dh - ch) / 2);
+
+    const uint32_t bar = 4;
+    add_patch(out, cx, cy, cw, bar, 0.15f, 0.60f, 0.70f);
+    add_patch(out, cx, cy + (int32_t)ch - (int32_t)bar, cw, bar, 0.15f, 0.60f, 0.70f);
+    add_patch(out, cx, cy, bar, ch, 0.15f, 0.60f, 0.70f);
+    add_patch(out, cx + (int32_t)cw - (int32_t)bar, cy, bar, ch, 0.15f, 0.60f, 0.70f);
+
+    uint32_t len = (cw < ch ? cw : ch) / 6;
+    if (len < 24) len = 24;
+    add_patch(out, cx + (int32_t)(cw / 2 - len / 2), cy + 20, len, 14, 0.92f, 0.22f, 0.22f);
+    add_patch(out, cx + 20, cy + (int32_t)(ch / 2 - len / 2), 14, len, 0.20f, 0.90f, 0.32f);
+    add_patch(out, cx + (int32_t)cw - 34, cy + (int32_t)(ch / 2 - len / 2), 14, len, 0.96f, 0.86f, 0.20f);
+    add_patch(out, cx + (int32_t)(cw / 2 - len / 2), cy + (int32_t)ch - 34, len, 14, 0.28f, 0.48f, 1.00f);
+
+    float pulse = 0.5f + 0.5f * sinf(phase * 6.28318f);
+    uint32_t side = (cw < ch ? cw : ch) / 5;
+    if (side < 40) side = 40;
+    add_patch(out, cx + (int32_t)(cw / 2 - side / 2), cy + (int32_t)(ch / 2 - side / 2), side, side,
+              0.20f + 0.70f * pulse, 0.20f, 0.65f - 0.45f * pulse);
+}
+
+static void clear_patch(VkCommandBuffer cmd, const NxPatch& p) {
+    NxRect s = nx_display_to_surface(p.r, g_extent.width, g_extent.height, g_transform);
+    if (s.w == 0 || s.h == 0) return;
+    VkClearAttachment ca = {};
+    ca.aspectMask = VK_IMAGE_ASPECT_COLOR_BIT;
+    ca.colorAttachment = 0;
+    ca.clearValue.color = p.c;
+    VkClearRect cr = {};
+    cr.rect.offset.x = s.x;
+    cr.rect.offset.y = s.y;
+    cr.rect.extent.width = s.w;
+    cr.rect.extent.height = s.h;
+    cr.baseArrayLayer = 0;
+    cr.layerCount = 1;
+    vkCmdClearAttachments(cmd, 1, &ca, 1, &cr);
+}
+
 static void render_loop() {
     uint32_t frames = 0;
     while (g_run.load()) {
@@ -402,15 +481,14 @@ static void render_loop() {
             std::this_thread::sleep_for(std::chrono::milliseconds(16));
             continue;
         }
-        float t = (float)(g_frame.load() % 240) / 240.0f;
-        float cr = 0.5f + 0.5f * sinf(t * 6.28318f);
-        float cg = 0.5f + 0.5f * sinf(t * 6.28318f + 2.0944f);
-        float cb = 0.5f + 0.5f * sinf(t * 6.28318f + 4.18879f);
+        float t = (float)(g_frame.load() % 480) / 480.0f;
         VkClearValue cv = {};
-        cv.color.float32[0] = cr;
-        cv.color.float32[1] = cg;
-        cv.color.float32[2] = cb;
+        cv.color.float32[0] = 0.04f;
+        cv.color.float32[1] = 0.05f;
+        cv.color.float32[2] = 0.08f;
         cv.color.float32[3] = 1.0f;
+        std::vector<NxPatch> patches;
+        scene_patches(patches, t);
 
         vkResetCommandBuffer(g_cmds[idx], 0);
         VkCommandBufferBeginInfo bbi = {};
@@ -425,6 +503,9 @@ static void render_loop() {
         rpb.clearValueCount = 1;
         rpb.pClearValues = &cv;
         vkCmdBeginRenderPass(g_cmds[idx], &rpb, VK_SUBPASS_CONTENTS_INLINE);
+        for (const auto& patch : patches) {
+            clear_patch(g_cmds[idx], patch);
+        }
         vkCmdEndRenderPass(g_cmds[idx]);
         vkEndCommandBuffer(g_cmds[idx]);
 
@@ -542,7 +623,7 @@ static void vk_shutdown(void) {
 }
 
 static const char* vk_version(void) {
-    return "vkdemo 0.6.0";
+    return "vkdemo 0.7.0";
 }
 
 static const NxEngineApi g_vk_api = {

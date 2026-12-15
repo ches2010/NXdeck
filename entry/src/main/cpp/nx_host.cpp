@@ -5,6 +5,7 @@
 #include "nx_host.h"
 
 #include <dlfcn.h>
+#include <cstdio>
 #include <cstdlib>
 #include <cstring>
 #include <sstream>
@@ -69,14 +70,70 @@ void nx_configure(const char* files_root, const char* cache_root) {
     }
 }
 
+static std::string json_escape(const char* text) {
+    if (text == nullptr) {
+        return std::string();
+    }
+    std::string out;
+    for (const char* p = text; *p != '\0'; ++p) {
+        unsigned char ch = (unsigned char)(*p);
+        if (ch == '"' || ch == '\\') {
+            out.push_back('\\');
+            out.push_back((char)ch);
+        } else if (ch < 0x20) {
+            char buf[8];
+            snprintf(buf, sizeof(buf), "\\u%04x", (unsigned)ch);
+            out += buf;
+        } else {
+            out.push_back((char)ch);
+        }
+    }
+    return out;
+}
+
+/* Reports every loadable candidate, not just the first one: with routing the
+ * shell can hold several engines at once (demo + graphics + real backend). */
 std::string nx_engine_info_json() {
-    const NxEngineApi* api = resolve_engine(nullptr);
+    std::string firstName = "none";
+    std::string firstVersion;
+    uint32_t firstAbi = 0;
+    bool present = false;
+    bool firstEntry = true;
+    std::ostringstream engines;
+    for (const char* name : kCandidates) {
+        void* handle = dlopen(name, RTLD_NOW | RTLD_LOCAL);
+        if (handle == nullptr) {
+            continue;
+        }
+        NxGetEngineApiFn getApi = reinterpret_cast<NxGetEngineApiFn>(dlsym(handle, "nx_engine_get_api"));
+        const NxEngineApi* api = getApi != nullptr ? getApi() : nullptr;
+        if (api == nullptr || api->abi_version != NX_ENGINE_ABI_VERSION) {
+            dlclose(handle);
+            continue;
+        }
+        const char* (*idsFn)(void) = reinterpret_cast<const char* (*)(void)>(dlsym(handle, "nx_engine_ids"));
+        std::string ids = (idsFn != nullptr && idsFn() != nullptr) ? std::string(idsFn()) : std::string();
+        std::string ver = api->version != nullptr ? std::string(api->version()) : std::string();
+        if (!firstEntry) {
+            engines << ",";
+        }
+        firstEntry = false;
+        engines << "{\"name\":\"" << json_escape(name) << "\",\"id\":\"" << json_escape(ids.c_str())
+                << "\",\"version\":\"" << json_escape(ver.c_str()) << "\",\"abi\":" << api->abi_version << "}";
+        if (!present) {
+            present = true;
+            firstName = name;
+            firstVersion = ver;
+            firstAbi = api->abi_version;
+        }
+        dlclose(handle);
+    }
     std::ostringstream out;
-    out << "{\"present\":" << (api != nullptr ? "true" : "false")
-        << ",\"name\":\"" << (api != nullptr ? g_engine_name : std::string("none")) << "\""
-        << ",\"version\":\"" << (api != nullptr && api->version != nullptr ? api->version() : "") << "\""
-        << ",\"abi\":" << (api != nullptr ? api->abi_version : 0)
-        << "}";
+    out << "{\"present\":" << (present ? "true" : "false")
+        << ",\"name\":\"" << json_escape(firstName.c_str()) << "\""
+        << ",\"version\":\"" << json_escape(firstVersion.c_str()) << "\""
+        << ",\"abi\":" << firstAbi
+        << ",\"engines\":[" << engines.str() << "]}";
     return out.str();
 }
 
@@ -122,5 +179,5 @@ void nx_stop() {
 }
 
 std::string nx_host_version() {
-    return "nxhost 0.5.1";
+    return "nxhost 0.5.2";
 }

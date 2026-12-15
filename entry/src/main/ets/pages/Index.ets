@@ -7,7 +7,7 @@ import { LibraryStore } from '../service/LibraryStore';
 import { PackInstaller, InstallResult } from '../service/PackInstaller';
 import { NativeBridge } from '../service/NativeBridge';
 import { GameRecord } from '../model/Game';
-import { EngineInfo } from '../model/Engine';
+import { EngineInfo, EngineEntry } from '../model/Engine';
 
 function formatSize(bytes: number): string {
   if (bytes >= 1073741824) {
@@ -89,6 +89,14 @@ struct Index {
     }
   }
 
+  engineList(): EngineEntry[] {
+    const list = this.engine.engines;
+    if (list === undefined) {
+      return [];
+    }
+    return list;
+  }
+
   readVkLog(ctx: common.UIAbilityContext): string {
     try {
       const path = ctx.filesDir + '/logs/vk.log';
@@ -110,6 +118,11 @@ struct Index {
       let text = 'NXDeck diagnostics\n';
       text += 'engine: ' + info.name + ' ' + info.version + ' (abi ' + info.abi + ')\n';
       text += 'host: ' + NativeBridge.hostVersion() + '\n';
+      if (info.engines !== undefined) {
+        for (const e of info.engines) {
+          text += '  - ' + e.id + ' ' + e.name + ' ' + e.version + ' abi ' + e.abi + '\n';
+        }
+      }
       text += 'games: ' + games.length + '\n';
       for (const g of games) {
         text += '  ' + g.titleId + ' ' + g.name + ' ' + g.version + ' engine=' + g.engine + '\n';
@@ -260,6 +273,12 @@ struct Index {
             .fontSize(16).fontColor('#FFFFFF').margin({ top: 4 })
           Text('ABI ' + this.engine.abi + (this.engine.present ? '' : ' · 应用只做库管理，运行需要引擎'))
             .fontSize(11).fontColor('#8FA3B8').margin({ top: 3 })
+          if (this.engineList().length > 0) {
+            ForEach(this.engineList(), (e: EngineEntry) => {
+              Text('· ' + e.id + '  ' + e.version + '  (' + e.name + ')')
+                .fontSize(11).fontColor('#C6D2E4').margin({ top: 4 })
+            }, (e: EngineEntry) => e.name)
+          }
         }
         .alignItems(HorizontalAlign.Start)
         .width('100%').padding(16).borderRadius(16).backgroundColor('#13223A')
