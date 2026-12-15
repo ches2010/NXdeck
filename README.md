@@ -87,7 +87,7 @@ Apache-2.0
 - **M2 真机闭环**（已完成，2026-12-15 真机验证）：安装 → 运行 → 卸载 在 HarmonyOS 7 真机跑通。
 - **M3 多引擎 / 诊断**（v0.6.0）：
   - 引擎路由：`.nxpack` 的 `engine` 字段 → 引擎 `nx_engine_ids()` 匹配，不匹配返回 `NX_ERR_ENGINE_MATCH (-5)`；
-  - 参考图形引擎 `vkdemo`（`libnxvkengine.so`）：XComponent → OHNativeWindow → Vulkan swapchain → 清屏上屏，**真机渲染 228 帧**（见 `docs/VERIFY-vkdemo.md`）；
+  - 参考图形引擎 `vkdemo`（`libnxvkengine.so`）：XComponent → OHNativeWindow → Vulkan swapchain → 清屏上屏，**真机渲染 228 帧**；v0.6.0 朝向测试卡真机**正立**（红上/绿左/黄右/蓝下 + 16:9 居中，截图确认）；
   - 诊断导出：引擎信息、库索引、`nxdeck.log`、`vk.log`（引擎阶段日志）；
   - 朝向/尺寸适配：`nx_orient.h` 提供 display→surface 映射（`docs/ORIENTATION.md`），`vkdemo` 用红/绿/黄/蓝四向测试卡自检；
   - 引擎清单：设置页与诊断列出**所有**可装载引擎（id / 版本 / 文件名），不只第一个；
