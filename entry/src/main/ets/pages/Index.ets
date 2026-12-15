@@ -4,6 +4,7 @@ import { picker } from '@kit.CoreFileKit';
 import fs from '@ohos.file.fs';
 import { DeckLog } from '../service/DeckLog';
 import { LibraryStore } from '../service/LibraryStore';
+import { SaveStore } from '../service/SaveStore';
 import { PackInstaller, InstallResult } from '../service/PackInstaller';
 import { NativeBridge } from '../service/NativeBridge';
 import { GameRecord } from '../model/Game';
@@ -26,6 +27,7 @@ struct Index {
   @State curTab: number = 0;
   @State logText: string = '';
   @State probeText: string = '';
+  @State saveInfo: string = '';
   @State busy: boolean = false;
   @State notice: string = '';
   @State engine: EngineInfo = { present: false, name: 'none', version: '', abi: 0 };
@@ -81,6 +83,7 @@ struct Index {
   uninstall(g: GameRecord): void {
     const ctx = getContext(this) as common.UIAbilityContext;
     if (PackInstaller.uninstall(ctx, g.titleId)) {
+      SaveStore.clear(ctx, g.titleId);   // snapshots die with the install
       this.showDetail = false;
       this.selected = null;
       this.notice = '已卸载 ' + g.name;
@@ -149,6 +152,25 @@ struct Index {
       }
     }
     this.logText = out;
+  }
+
+  saveAction(kind: string): void {
+    if (this.selected === null) {
+      return;
+    }
+    const ctx = getContext(this) as common.UIAbilityContext;
+    const g = this.selected as GameRecord;
+    let msg = '';
+    if (kind === 'create') {
+      msg = SaveStore.create(ctx, g.titleId);
+    } else if (kind === 'restore') {
+      msg = SaveStore.restoreLatest(ctx, g.titleId);
+    } else {
+      msg = SaveStore.clear(ctx, g.titleId);
+    }
+    DeckLog.append(ctx, 'saves ' + kind + ' ' + g.titleId + ' ' + msg);
+    this.notice = msg;
+    this.saveInfo = SaveStore.summary(ctx, g.titleId);
   }
 
   runProbe(): void {
@@ -279,6 +301,7 @@ struct Index {
     .onClick(() => {
       this.selected = g;
       this.probeText = '';
+      this.saveInfo = SaveStore.summary(getContext(this) as common.UIAbilityContext, g.titleId);
       this.showDetail = true;
     })
   }
@@ -431,6 +454,21 @@ struct Index {
               .fontColor(this.probeText.indexOf('通过') >= 0 ? '#4ADE80' : '#F87171')
               .margin({ top: 4 })
           }
+          Text('存档 ' + this.saveInfo)
+            .fontSize(11).fontColor('#8FA3B8').margin({ top: 8 })
+          Row() {
+            Button('创建快照')
+              .backgroundColor('#2A3A55')
+              .onClick(() => { this.saveAction('create'); })
+            Button('恢复最近')
+              .backgroundColor('#2A3A55')
+              .margin({ left: 8 })
+              .onClick(() => { this.saveAction('restore'); })
+            Button('清理快照')
+              .backgroundColor('#13223A')
+              .margin({ left: 8 })
+              .onClick(() => { this.saveAction('clear'); })
+          }.margin({ top: 8 })
           Row() {
             Button('运行')
               .backgroundColor('#1F6FEB')
