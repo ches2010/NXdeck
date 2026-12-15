@@ -61,10 +61,26 @@ guest call guest_answer()=42 guest_sum(10)=55
    修复：测试模块改为构建期内嵌，走 `Module::LoadImage()`；`Module::Load(path)` 仍保留给真实引擎产物（落在
    `files/games/<titleId>/` 这类真实路径）。
 
+### v0.9.1 → v0.9.2：载体三个真 bug
+
+根目录修好后 `aot.log` 终于有内容，暴露出载体自身的问题：
+
+1. **段共享页被覆盖**：测试模块只有 4.7 KB，4 个 `PT_LOAD` 落在同一个 16 KB 页内；
+   旧实现逐段 `MAP_FIXED`，后一段把前一段的字节清零，`.dynsym` 被抹掉 → `guest symbols not found`。
+   现在改为**一次保留整个 span、写完后按页授权**，不再逐段重映射。
+2. **粒度选错**：之前固定 16 KB 对齐会强并段；改为 `sysconf(_SC_PAGESIZE)`（本机 4 KB），
+   16 KB 页的系统上同一份代码自然按 16 KB 走。
+3. **状态不重置**：`segments` 跨次累加到 4/8/12，`reserved` 每次泄漏；现在 `LoadImage()` 入口
+   `Unload()` 并清零统计，失败路径也释放。
+
+另外，`delta` 之前报出 `2723493288` 这种数值并不可用：**dlopen 出来的模块用的是动态 TLS 块**，
+和 `tpidr_el0` 天然相距数 GB；报告里的 `-272` 是**静态 TLS**，只有链接进主可执行文件的代码才量得到。
+现在日志会标 `kind=static` / `kind=dynamic(...)`，不再把假值当结论。
+
 ## 已知限制
 
 1. **只覆盖 RELA 子集**（RELATIVE / GLOB_DAT / JUMP_SLOT / ABS64）；TLS 相关重定位（`TLS_TPREL64`、`TLSDESC`）尚未处理；
 2. **不跑构造器**（`.init_array`），真实引擎若依赖需要补；
 3. **不递归加载 `DT_NEEDED`**：依赖库需宿主先装载或用 HLE 直接提供符号；
 4. **无内存保护之外的隔离**：模块与宿主同进程，真实引擎的沙箱策略需另行设计；
-5. 载体尚未在真机验证（v0.9.0 起提供，等待 `aottest` 自检结果）。
+5. 载体自检仍需真机确认（v0.9.2 起修正段映射与统计，等待 `aottest` 自检结果）。

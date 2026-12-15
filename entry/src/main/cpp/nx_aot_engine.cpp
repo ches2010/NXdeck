@@ -27,6 +27,7 @@ static bool g_loaded = false;
 static int g_answer = -1;
 static int g_sum = -1;
 static long g_tls_delta = 0;
+static bool g_tls_static = false;
 static uint32_t g_segments = 0;
 static uint32_t g_relocs = 0;
 static bool g_rwx = false;
@@ -73,8 +74,13 @@ static void ProbeTls() {
     probe.var_address = reinterpret_cast<uintptr_t>(&g_tls_marker);
     probe.delta = static_cast<long>(probe.var_address - probe.thread_pointer);
     g_tls_delta = probe.delta;
-    alog("tls tpidr_el0=0x%lx var=0x%lx delta=%ld (musl reference -272)",
-         (unsigned long)probe.thread_pointer, (unsigned long)probe.var_address, probe.delta);
+    // A dlopen'd module gets a *dynamic* TLS block, far away from tpidr_el0;
+    // only code linked into the main executable can measure the static offset
+    // (-272 on musl). Label it instead of reporting a meaningless number.
+    g_tls_static = probe.delta < 0 && probe.delta > -65536;
+    alog("tls tpidr_el0=0x%lx var=0x%lx delta=%ld kind=%s",
+         (unsigned long)probe.thread_pointer, (unsigned long)probe.var_address, probe.delta,
+         g_tls_static ? "static" : "dynamic(dlopen module; static offset needs main-exe code)");
 }
 
 static bool SelfTest() {
@@ -107,10 +113,13 @@ static bool SelfTest() {
     g_relocs = g_module.relocs.relative + g_module.relocs.glob_dat + g_module.relocs.jump_slot +
                g_module.relocs.absolute;
     g_rwx = g_module.rwx_seen;
-    alog("carrier loaded origin=%s segments=%u span=%zu relocs(rel=%u glob=%u jmp=%u abs=%u skipped=%u) rwx=%d",
-         origin.c_str(), g_module.segments, g_module.span, g_module.relocs.relative,
+    alog("carrier loaded origin=%s segments=%u span=%zu syms=%zu relocs(rel=%u glob=%u jmp=%u abs=%u skipped=%u unresolved=%u) rwx=%d",
+         origin.c_str(), g_module.segments, g_module.span, g_module.symcount, g_module.relocs.relative,
          g_module.relocs.glob_dat, g_module.relocs.jump_slot, g_module.relocs.absolute,
-         g_module.relocs.skipped, g_rwx ? 1 : 0);
+         g_module.relocs.skipped, g_module.relocs.unresolved, g_rwx ? 1 : 0);
+    if (!g_module.soname.empty()) {
+        alog("carrier soname=%s needed=%zu", g_module.soname.c_str(), g_module.needed.size());
+    }
     if (g_rwx) {
         g_load_error = "carrier produced a writable+executable page";
         return false;
@@ -173,9 +182,9 @@ extern "C" const char* nx_engine_stats(void) {
     static char buf[512];
     snprintf(buf, sizeof(buf),
              "{\"engine\":\"aottest\",\"segments\":%u,\"relocs\":%u,\"tlsDelta\":%ld,"
-             "\"guest\":%d,\"rwx\":%s,\"loaded\":%s}",
-             g_segments, g_relocs, g_tls_delta, g_answer, g_rwx ? "true" : "false",
-             g_loaded ? "true" : "false");
+             "\"tlsStatic\":%s,\"guest\":%d,\"rwx\":%s,\"loaded\":%s}",
+             g_segments, g_relocs, g_tls_delta, g_tls_static ? "true" : "false", g_answer,
+             g_rwx ? "true" : "false", g_loaded ? "true" : "false");
     return buf;
 }
 
