@@ -17,6 +17,9 @@ struct Player {
   private controller: XComponentController = new XComponentController();
   private hudTimer: number = -1;
   private hideTimer: number = -1;
+  private restartTimer: number = -1;
+  private lastW: number = 0;
+  private lastH: number = 0;
 
   aboutToAppear(): void {
     const params = router.getParams() as Record<string, string>;
@@ -68,6 +71,10 @@ struct Player {
     if (this.hideTimer !== -1) {
       clearTimeout(this.hideTimer);
       this.hideTimer = -1;
+    }
+    if (this.restartTimer !== -1) {
+      clearTimeout(this.restartTimer);
+      this.restartTimer = -1;
     }
   }
 
@@ -129,22 +136,41 @@ struct Player {
     }
   }
 
-  // Rotation / window resize changes the swapchain geometry: rebuild the
-  // session so the engine picks up the new extent instead of showing a
-  // stretched last frame.
-  private restartForResize(): void {
+  // Rotation fires onAreaChange several times mid-animation; debounce so the
+  // engine is rebuilt once, with the final geometry.
+  private onArea(oldArea: Area, newArea: Area): void {
+    const w = Number(newArea.width);
+    const h = Number(newArea.height);
+    if (w === this.lastW && h === this.lastH) {
+      return;
+    }
+    this.lastW = w;
+    this.lastH = h;
     if (!this.running) {
       return;
     }
-    this.stopGame();
-    this.message = '正在重新适配画面…';
-    this.startGame();
+    if (this.restartTimer !== -1) {
+      clearTimeout(this.restartTimer);
+    }
+    this.restartTimer = setTimeout(() => {
+      this.restartTimer = -1;
+      this.stopGame();
+      this.message = '正在重新适配画面…';
+      this.startGame();
+    }, 350);
   }
 
   stopGame(): void {
     if (this.running) {
       if (this.hud.length > 0) {
-        DeckLog.append(getContext(this) as common.UIAbilityContext, 'stats ' + this.hud);
+        try {
+          const st = JSON.parse(NativeBridge.stats()) as EngineStats;
+          if (st.frames !== undefined && st.frames > 0) {
+            DeckLog.append(getContext(this) as common.UIAbilityContext, 'stats ' + this.hud);
+          }
+        } catch (e) {
+          // stats are best-effort
+        }
       }
       NativeBridge.stop();
       this.running = false;
@@ -167,7 +193,7 @@ struct Player {
     Stack() {
       XComponent({ id: 'nxdeck_surface', type: XComponentType.SURFACE, controller: this.controller })
         .onLoad(() => { this.startGame(); })
-        .onAreaChange((oldArea: Area, newArea: Area) => { this.restartForResize(); })
+        .onAreaChange((oldArea: Area, newArea: Area) => { this.onArea(oldArea, newArea); })
         .width('100%')
         .height('100%')
 

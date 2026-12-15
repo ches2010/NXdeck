@@ -423,46 +423,50 @@ static void add_patch(std::vector<NxPatch>& out, int32_t x, int32_t y, uint32_t 
     out.push_back(p);
 }
 
-// Orientation test card, authored in DISPLAY space and mapped into surface
-// space by nx_orient. Red = top, green = left, yellow = right, blue = bottom:
-// if the card is not upright on screen, the transform mapping is wrong.
+// Full-bleed test card. The swapchain extent is already the display-oriented
+// size (portrait 1280x2598 / landscape 2832x1182 on this device) and we hand
+// the compositor preTransform = currentTransform, so content must be authored
+// directly in extent space -- no self-rotation. Red = top, green = left,
+// yellow = right, blue = bottom.
 static void scene_patches(std::vector<NxPatch>& out, float phase) {
-    uint32_t dw = nx_orient_display_w(g_extent.width, g_extent.height, g_transform);
-    uint32_t dh = nx_orient_display_h(g_extent.width, g_extent.height, g_transform);
+    uint32_t dw = g_extent.width;
+    uint32_t dh = g_extent.height;
     if (dw < 64 || dh < 64) return;
-    uint32_t margin = (dw > dh ? dw : dh) / 24;
-    uint32_t cw = dw > margin * 2 ? dw - margin * 2 : dw;
-    uint32_t ch = dh > margin * 2 ? dh - margin * 2 : dh;
-    if ((uint64_t)cw * 9 > (uint64_t)ch * 16) {
-        cw = (uint32_t)((uint64_t)ch * 16 / 9);
-    } else {
-        ch = (uint32_t)((uint64_t)cw * 9 / 16);
-    }
-    int32_t cx = (int32_t)((dw - cw) / 2);
-    int32_t cy = (int32_t)((dh - ch) / 2);
+    uint32_t margin = (dw < dh ? dw : dh) / 16;
+    if (margin < 8) margin = 8;
+    uint32_t cw = dw - margin * 2;
+    uint32_t ch = dh - margin * 2;
+    int32_t cx = (int32_t)margin;
+    int32_t cy = (int32_t)margin;
 
-    const uint32_t bar = 4;
-    add_patch(out, cx, cy, cw, bar, 0.15f, 0.60f, 0.70f);
-    add_patch(out, cx, cy + (int32_t)ch - (int32_t)bar, cw, bar, 0.15f, 0.60f, 0.70f);
-    add_patch(out, cx, cy, bar, ch, 0.15f, 0.60f, 0.70f);
-    add_patch(out, cx + (int32_t)cw - (int32_t)bar, cy, bar, ch, 0.15f, 0.60f, 0.70f);
+    const uint32_t bar = (dw < dh ? dw : dh) / 120;
+    const uint32_t edge = bar < 3 ? 3 : bar;
+    add_patch(out, cx, cy, cw, edge, 0.15f, 0.60f, 0.70f);
+    add_patch(out, cx, cy + (int32_t)ch - (int32_t)edge, cw, edge, 0.15f, 0.60f, 0.70f);
+    add_patch(out, cx, cy, edge, ch, 0.15f, 0.60f, 0.70f);
+    add_patch(out, cx + (int32_t)cw - (int32_t)edge, cy, edge, ch, 0.15f, 0.60f, 0.70f);
 
-    uint32_t len = (cw < ch ? cw : ch) / 6;
+    uint32_t len = (dw < dh ? dw : dh) / 5;
     if (len < 24) len = 24;
-    add_patch(out, cx + (int32_t)(cw / 2 - len / 2), cy + 20, len, 14, 0.92f, 0.22f, 0.22f);
-    add_patch(out, cx + 20, cy + (int32_t)(ch / 2 - len / 2), 14, len, 0.20f, 0.90f, 0.32f);
-    add_patch(out, cx + (int32_t)cw - 34, cy + (int32_t)(ch / 2 - len / 2), 14, len, 0.96f, 0.86f, 0.20f);
-    add_patch(out, cx + (int32_t)(cw / 2 - len / 2), cy + (int32_t)ch - 34, len, 14, 0.28f, 0.48f, 1.00f);
+    uint32_t thick = edge * 3;
+    if (thick < 8) thick = 8;
+    add_patch(out, cx + (int32_t)(cw / 2 - len / 2), cy + 12, len, thick, 0.92f, 0.22f, 0.22f);
+    add_patch(out, cx + 12, cy + (int32_t)(ch / 2 - len / 2), thick, len, 0.20f, 0.90f, 0.32f);
+    add_patch(out, cx + (int32_t)cw - 12 - (int32_t)thick, cy + (int32_t)(ch / 2 - len / 2), thick, len,
+              0.96f, 0.86f, 0.20f);
+    add_patch(out, cx + (int32_t)(cw / 2 - len / 2), cy + (int32_t)ch - 12 - (int32_t)thick, len, thick,
+              0.28f, 0.48f, 1.00f);
 
     float pulse = 0.5f + 0.5f * sinf(phase * 6.28318f);
-    uint32_t side = (cw < ch ? cw : ch) / 5;
+    uint32_t side = (dw < dh ? dw : dh) / 4;
     if (side < 40) side = 40;
     add_patch(out, cx + (int32_t)(cw / 2 - side / 2), cy + (int32_t)(ch / 2 - side / 2), side, side,
               0.20f + 0.70f * pulse, 0.20f, 0.65f - 0.45f * pulse);
 }
 
 static void clear_patch(VkCommandBuffer cmd, const NxPatch& p) {
-    NxRect s = nx_display_to_surface(p.r, g_extent.width, g_extent.height, g_transform);
+    NxRect s = nx_display_to_surface(p.r, g_extent.width, g_extent.height,
+                                    VK_SURFACE_TRANSFORM_IDENTITY_BIT_KHR);
     if (s.w == 0 || s.h == 0) return;
     VkClearAttachment ca = {};
     ca.aspectMask = VK_IMAGE_ASPECT_COLOR_BIT;
@@ -647,7 +651,7 @@ static void vk_shutdown(void) {
 }
 
 static const char* vk_version(void) {
-    return "vkdemo 0.8.0";
+    return "vkdemo 0.9.0";
 }
 
 /* Optional engine export consumed by the host (nxhost resolves it with dlsym).
