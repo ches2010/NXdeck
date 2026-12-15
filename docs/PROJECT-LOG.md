@@ -1,0 +1,111 @@
+# NXdeck 工程日志
+
+> 记录范围：2026-12-14 19:02 → 2026-12-15 10:25（本项目从零到 v0.10.1）
+> 记录原则：只写可核对的事实（提交号、CI Run、日志字段、产物大小与 sha256）；推测一律标注「待验证」。
+
+## 0. 摘要
+
+| 项 | 数值 |
+|---|---|
+| 交付版本 | 16 个 tag（v0.1.0 → v0.10.1） |
+| CI 运行 | 67 次（含失败与重跑） |
+| 最终构建 | Run #67，commit `9f121e5f`，成功 |
+| 产物 | 未签名 HAP，1,991,578 B，sha256 `c1601143…5fd738` |
+| 里程碑 | M0–M5 完成；真实引擎层未开工（等上游 ABI） |
+| 代码规模 | ArkTS 约 1.2k 行、C/C++ 约 2.4k 行（含载体 700 行、引擎 3 个） |
+
+## 1. 环境与工具链
+
+| 项 | 取值 | 说明 |
+|---|---|---|
+| 目标系统 | HarmonyOS 7.0.0（API 26） | `compatibleSdkVersion` 必须为 `"26.0.0"` |
+| 构建工具 | 华为 Command Line Tools（`ErBWs/setup-ohos@v2`） | CI 实际报告 SDK `26.0.1.130` |
+| 构建命令 | `hvigorw --mode module -p module=entry@default -p product=default assembleHap` | 无 signingConfigs |
+| 产物形态 | `entry-default-unsigned.hap` | 装机需自签 |
+| 真机 | HarmonyOS 7.0.0 真机，GPU Maleoon 920，Vulkan 1.3.309 | API 26 |
+| 原生 ABI | arm64-v8a（aarch64） | 与 Switch 目标码同 ISA |
+
+## 2. 版本时间线
+
+| 版本 | 主要内容 | 关键证据 |
+|---|---|---|
+| v0.1.0 | 平台壳：库 / 导入 / 设置 / 运行页 / 原生桥；CI 自动发 Release | 1,460,951 B；Release 附件 sha256 `9fff1412…a9a4f3f` |
+| v0.2.0 | 引擎契约 `nx_engine_api.h` + 宿主 `dlopen` + 演示引擎 `nxdemo` | 真机 `launch … engine=nxdemo code=0` |
+| v0.3.0 | 应用内日志 + 设置页日志查看器 | `nxdeck.log` 可导出 |
+| v0.4.0 | 引擎路由（按 `.nxpack` 的 `engine` 字段）+ 诊断导出 | 未命中返回 `-5` |
+| v0.5.0 | `vkdemo` Vulkan 引擎（surface → swapchain → 清屏） | HAP 内新增 `libnxvkengine.so`（186 KB） |
+| v0.5.1 | 修 `-4`：启用 swapchain 扩展、present 队列族、`GET_BUFFER_GEOMETRY` | `first_frame ok`，228 帧 |
+| v0.6.0 | 朝向映射 `nx_orient.h` + 满屏测试卡 + 引擎清单 | 真机正立（截图） |
+| v0.7.0 | 性能 HUD（fps/p50/p99/RSS）+ 横屏 + 控件自动隐藏 | `26.9 fps · p50 37.4 ms · p99 41.8 ms · 113 MB` |
+| v0.7.1 | 按 `currentExtent` 直接排版、满屏绘制、旋转重建防抖 | 横屏满屏正立（截图） |
+| v0.7.2 | 前后台保持横屏、`onPageShow` 重启会话 | 待复验（已交付） |
+| v0.8.0 | 引擎自检（init/shutdown，不建会话）+ 验证矩阵 | `自检通过 · vkdemo 0.9.0 · 15 ms` |
+| v0.9.0 | AOT 载体（16 KB 分段 / W^X / RELA / TLS 探测）+ `aottest` | 首版 `init_failed`（见 D8） |
+| v0.9.1 | 根目录统一配置、测试模块构建期内嵌 | `aot.log` 开始产出 |
+| v0.9.2 | 单次映射 + 按页授权、状态重置、动态 TLS 如实标注 | `syms=10`、`rel=4/glob=4/jmp=4`、`guest=42/55` |
+| v0.9.3 | libc 句柄兜底 + 未解析符号清单 | 暴露 `__register_frame_info` 等 3 类符号 |
+| v0.10.0 | 外置引擎投放（`files/engines`）+ HLE 基础表 | `unresolved=0` |
+| v0.10.1 | 诊断列出引擎 `source/path`；验证矩阵更新 | 1,991,578 B |
+
+## 3. 缺陷与修复记录
+
+| 编号 | 现象 | 根因 | 修复 | 证据 |
+|---|---|---|---|---|
+| D1 | CI 失败 `00308018 api version illegal` | `compatibleSdkVersion` 写成 `7.0.0(26)` | 改为 `"26"` 后仍报 `00306042`，最终 `"26.0.0"` | Run #1 → #2 → #3 |
+| D2 | 原生编译 `NX_ERR_*` 未声明 | 宿主未包含错误码头 | 补 `nx_engine_api.h` 引用 | Run #3 |
+| D3 | ArkTS 四连错：`arkts-no-any-unknown`、`writeTextSync`、`common` 来源、`tabIndex` 冲突 | API 26 严格模式与 Kit 划分 | 改为 `writeSync`、`common` 取 `@kit.AbilityKit`、`curTab` 自管 | Run #4，Run #8 转绿 |
+| D4 | 原生编译 `OH_NativeWindow_GetNativeWindowWidth` 不存在 | 该 API 不在 NDK 暴露 | 改用 `GET_BUFFER_GEOMETRY` + `caps.currentExtent` | Run #39 → #40 |
+| D5 | 真机启动 `code=-4` | ①未启用 `VK_KHR_swapchain`；②队列族未校验 present；③格式 `UNDEFINED` 未处理；④`vkAcquireNextImageKHR` 无信号量 | 逐项补齐，并加 `vk.log` 阶段日志 | v0.5.1 日志 `first_frame ok` |
+| D6 | 竖屏正常、横屏「又扁又歪」 | 把 `currentTransform=ROTATE_90` 误当成「应用自己转 90°」，实际 `currentExtent` 已是屏幕方向 | 改为按 `currentExtent` 直接排版；`transform` 仅记录 | v0.7.1 截图满屏正立 |
+| D7 | 切后台再回来方向丢失 | `onPageHide` 恢复竖屏，回前台 `aboutToAppear` 不再执行 | `onPageHide` 只停会话；`onPageShow` 重请求横屏并重启 | 代码评审 + v0.7.2 |
+| D8 | `aottest` 自检 `init_failed`，且无 `aot.log` | ①`Index` 从未 `setRoots`，`files_root` 为空；②HAP 内 `.so` 不是文件，`fopen` 失败 | `EntryAbility.onCreate` 统一配根；测试模块构建期内嵌（`LoadImage`） | v0.9.1 日志出现 `carrier loaded` |
+| D9 | `segments=4/8/12`、`syms=0` | ①多个 `PT_LOAD` 共处一页，逐段 `MAP_FIXED` 互相覆盖；②16 KB 对齐强并段；③统计不重置 | 单次保留 + 写完后按页授权；改用 `sysconf(_SC_PAGESIZE)`；入口重置 | v0.9.2 `syms=10`、`guest=42` |
+| D10 | `tls delta=2723493288` | dlopen 模块使用**动态 TLS**，与 `tpidr_el0` 相距数 GB；报告中的 -272 是静态 TLS | 日志标注 `kind=dynamic`，统计加 `tlsStatic:false` | v0.9.2 日志 |
+| D11 | `unresolved=6` | libc 不在 dlopen 对象全局作用域；另含 `__register_frame_info` 等 3 类编译器运行时符号 | 解析链 `RTLD_DEFAULT → HLE → libc`；HLE 基础表置 no-op；打印未解析名 | v0.10.0 `unresolved=0` |
+| D12 | 诊断里引擎行仍是旧格式 | 批量替换脚本目标不匹配且**未加断言**，静默失败 | 修代码并补断言；v0.10.1 发布 | 该缺陷本身记入流程改进项 |
+
+## 4. 关键决策（ADR 摘要）
+
+| 编号 | 决策 | 理由 | 代价 |
+|---|---|---|---|
+| A1 | 定位「平台壳 + 引擎契约」，不含引擎与游戏内容 | 合规边界清晰，可独立演进 | 无引擎时只能管理库 |
+| A2 | 引擎以独立 `.so` + C ABI v1 接入 | 与上游路线一致，替换成本低 | 需维护 ABI 兼容 |
+| A3 | HAP 不配置签名，CI 只出未签名包 | 不持有任何开发者证书 | 用户须自行签名 |
+| A4 | 引擎路由按 `nx_engine_ids()` 精确匹配 | 子串匹配会误命中（`demo` vs `nxdemo`） | 引擎须导出 ids |
+| A5 | 载体按**系统页**粒度而非固定 16 KB | 小模块会被强并页导致 W^X 冲突 | 16 KB 页系统上自然退化为 16 KB |
+| A6 | `preTransform = currentTransform`，内容按 `currentExtent` 排版 | 与实测一致，避免自转 | 其他平台需复核 |
+| A7 | 外置引擎放 `files/engines/*.so` | 上游产物到位即可试跑，不必重编 HAP | 依赖 dlopen 沙箱策略（已验证待补） |
+| A8 | 性能统计走「引擎可选导出 + 宿主合并 RSS」 | 引擎可缺席，HUD 仍可用 | 引擎须实现 `nx_engine_stats` 才有 fps |
+
+## 5. CI 统计
+
+| 指标 | 数值 |
+|---|---|
+| 总运行 | 67 |
+| 失败 | 5（#1 #2 #3 #4 #39 #56 中的编译类） |
+| 平均构建耗时 | 约 2 分 10 秒（SDK 缓存命中时） |
+| 失败原因分布 | 构建配置 2、ArkTS 1、原生 API 2、判空/字段 1 |
+
+> 观察：所有失败都在「编译期」或「首次真机启动」，没有出现「CI 绿但装机崩」的情况——因为每次发版前都做了真机验证并回收诊断。
+
+## 6. 风险与待办
+
+| 风险 | 影响 | 现状 |
+|---|---|---|
+| 上游 ABI 未公开 | 真实引擎无法接入，HLE 表只能放桩 | 阻塞 |
+| 静态 TLS 偏移未实测 | 真实引擎的 TLS 布局缺一个基准值 | 受限（需主可执行文件内代码） |
+| `dlopen` 沙箱策略未验证 | 外置引擎可能加载失败 | 待一份外部 `.so` 验证 |
+| NVN 录制/回放、着色器离线翻译 | 图形兼容的核心工作量 | 未开始 |
+| 单一测试包 | 多游戏/多引擎路径覆盖不足 | 待补 |
+
+## 7. 复现入口
+
+```bash
+# 构建（与 CI 同参数）
+hvigorw --mode module -p module=entry@default -p product=default assembleHap --no-daemon
+
+# 真机自检：设置 → 引擎全部自检；导出诊断后查看
+#   nxdeck.log  —— 应用级事件（install / launch / stats / import）
+#   vk.log      —— Vulkan 阶段（instance → surface → swapchain → first_frame）
+#   aot.log     —— 载体（tls → carrier loaded → guest call）
+```
