@@ -105,6 +105,9 @@ struct Player {
   }
 
   startGame(): void {
+    if (this.running) {
+      return;
+    }
     if (this.titleId.length === 0) {
       this.message = '缺少游戏标识';
       return;
@@ -157,7 +160,7 @@ struct Player {
       this.stopGame();
       this.message = '正在重新适配画面…';
       this.startGame();
-    }, 350);
+    }, 600);
   }
 
   stopGame(): void {
@@ -179,9 +182,18 @@ struct Player {
     this.hud = '';
   }
 
+  // Returning from background: the page stays in the stack, so aboutToAppear
+  // does not run again -- re-request landscape and bring the session back.
+  // Orientation is restored only when the page really goes away.
+  onPageShow(): void {
+    this.applyOrientation();
+    if (!this.running) {
+      this.startGame();
+    }
+  }
+
   onPageHide(): void {
     this.stopGame();
-    this.restoreOrientation();
   }
 
   aboutToDisappear(): void {

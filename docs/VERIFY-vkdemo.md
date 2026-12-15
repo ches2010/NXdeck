@@ -56,24 +56,30 @@ render loop exit frames=189
 `vkdemo` 现在建链后复读一次并写日志；`nx_orient.h` 仍按 `currentTransform` 做通用映射，
 供 pre-transform 非 IDENTITY 的设备使用。
 
-## 四、横屏与性能 HUD（v0.7.0 → v0.7.1）
+## 四、横屏、性能 HUD 与前后台（v0.7.0 → v0.7.2）
 
 - 运行页请求横屏后，`extent` 变为 `2832x1182`、`transform=2`（ROTATE_90），
   `GET_BUFFER_GEOMETRY` 变成 `1182x2832`；
 - 教训：`transform=2` **不代表要自己转 90°**。首版按 90° 映射把 16:9 卡片画成竖条，
-  合成器按 `preTransform` 原样输出，画面又扁又歪、不满屏。v0.7.1 改为
-  「按 `currentExtent` 直接排版 + 满屏绘制」，横竖屏都正立；
-- 旋转会连续触发 `onAreaChange`，原先每触发一次就重建会话（日志里出现多次 `frames=1`），
-  现改为 350 ms 防抖；
-- 性能 HUD 实测（demo 自身节流 33 ms，因此约 27–30 fps 属正常）：
+  合成器按 `preTransform` 原样输出，画面又扁又歪、不满屏；
+- v0.7.1 改为「按 `currentExtent` 直接排版 + 满屏贴边绘制」，真机确认**横屏满屏正立**：
+  边框贴四周，红上 / 绿左 / 黄右 / 蓝下；
+- 旋转会连续触发 `onAreaChange`，每触发一次就重建会话（日志里多次 `frames=1`），现改为 600 ms 防抖；
+  切换瞬间的交换链会先报 `acquire=OUT_OF_DATE` 再重建，属预期；
+- 性能 HUD 实测（demo 自己按 33 ms 节流，因此约 27–30 fps 属正常）：
 
 ```
-stats 26.9 fps · p50 37.3 ms · p99 44.7 ms · 110 MB
+stats 26.9 fps · p50 37.4 ms · p99 41.8 ms · 113 MB
 ```
+
+- 前后台：早期 `onPageHide` 会把窗口恢复竖屏，而返回时 `aboutToAppear` 不再执行，没人再请求横屏，
+  于是「切出去再回来方向变了」。v0.7.2 起：`onPageHide` 只停会话不改朝向，
+  `onPageShow` 重新请求横屏并重启会话，只有真正离开页面（`aboutToDisappear`）才恢复竖屏。
 
 ## 五、已知限制
 
-1. **非 IDENTITY 分支未在真机验证**：本机只覆盖 `IDENTITY`；`ROTATE_90/180/270` 与 mirror 分支已实现并编译通过，但无对应硬件实测。
+1. **`nx_orient.h` 的旋转分支未参与实际显示**：本机 `preTransform = currentTransform`，内容按 `currentExtent` 直接排版即正立；
+   `ROTATE_90/180/270` 与 mirror 分支只用于换 `preTransform = IDENTITY` 的场景，无真机实测。
 2. **仅验证「能上屏」**：`vkdemo` 只用 clear 类命令，未覆盖纹理、着色器管线、多帧并发。
 3. **帧率/内存未采样**：当前 33 ms 固定节流，不代表真实负载能力（下一步 M3-C）。
-4. **覆盖问题**：返回按钮压在测试卡左侧绿条上（UI 层，非渲染问题），真实引擎全屏时需隐藏该按钮或延时淡出。
+4. **控件遮挡**：已改为 3.5 秒自动隐藏、点按唤出；HUD 与返回按钮分处右上/左上。
