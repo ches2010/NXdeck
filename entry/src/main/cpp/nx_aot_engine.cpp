@@ -117,6 +117,14 @@ static bool SelfTest() {
          origin.c_str(), g_module.segments, g_module.span, g_module.symcount, g_module.relocs.relative,
          g_module.relocs.glob_dat, g_module.relocs.jump_slot, g_module.relocs.absolute,
          g_module.relocs.skipped, g_module.relocs.unresolved, g_rwx ? 1 : 0);
+    if (!g_module.unresolved_names.empty()) {
+        std::string names;
+        for (const auto& n : g_module.unresolved_names) {
+            if (!names.empty()) names += ",";
+            names += n;
+        }
+        alog("carrier unresolved: %s", names.c_str());
+    }
     if (!g_module.soname.empty()) {
         alog("carrier soname=%s needed=%zu", g_module.soname.c_str(), g_module.needed.size());
     }

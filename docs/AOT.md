@@ -77,10 +77,34 @@ guest call guest_answer()=42 guest_sum(10)=55
 和 `tpidr_el0` 天然相距数 GB；报告里的 `-272` 是**静态 TLS**，只有链接进主可执行文件的代码才量得到。
 现在日志会标 `kind=static` / `kind=dynamic(...)`，不再把假值当结论。
 
+## 真机通过记录（v0.9.2）
+
+```
+carrier loaded origin=embedded segments=4 span=16384 syms=10 \
+               relocs(rel=4 glob=4 jmp=4 abs=0 skipped=0 unresolved=6) rwx=0
+carrier soname=libnxguesttest.so needed=1
+guest call guest_answer()=42 guest_sum(10)=55
+tls tpidr_el0=0x... delta=2722129640 kind=dynamic(dlopen module; static offset needs main-exe code)
+```
+
+读法：
+
+| 字段 | 含义 | 通过条件 |
+|---|---|---|
+| `segments` | 实际落地的 `PT_LOAD` 段数 | 与模块一致，多次自检**保持不变**（不累加） |
+| `syms` | `.dynsym` 条目数 | > 0；为 0 说明段内容被覆盖或符号计数失败 |
+| `relocs(rel/glob/jmp/abs)` | 已处理的重定位数 | rel 与模块的数据指针数量相符 |
+| `rwx` | 是否出现可写可执行页 | 必须 0 |
+| `unresolved` | 外部符号未解析数 | 越接近 0 越好；非 0 时日志会列出前 8 个名字 |
+
+`unresolved=6` 的来源：OHOS 对 dlopen 出来的对象**不把 libc 放进全局符号作用域**，
+`dlsym(RTLD_DEFAULT, "memcpy")` 取不到。v0.9.3 起 `DefaultResolve()` 在 RTLD_DEFAULT 失败后
+再查一次 `dlopen("libc.so")` 的句柄，并把仍未解析的名字写进日志，方便规划 HLE 表。
+
 ## 已知限制
 
 1. **只覆盖 RELA 子集**（RELATIVE / GLOB_DAT / JUMP_SLOT / ABS64）；TLS 相关重定位（`TLS_TPREL64`、`TLSDESC`）尚未处理；
 2. **不跑构造器**（`.init_array`），真实引擎若依赖需要补；
 3. **不递归加载 `DT_NEEDED`**：依赖库需宿主先装载或用 HLE 直接提供符号；
 4. **无内存保护之外的隔离**：模块与宿主同进程，真实引擎的沙箱策略需另行设计；
-5. 载体自检仍需真机确认（v0.9.2 起修正段映射与统计，等待 `aottest` 自检结果）。
+5. `unresolved` 剩余项多为 libc/工具链符号，`v0.9.3` 起先查 libc 句柄；真实引擎需要的 HLE 表（`nvn*`、`nn::os`）仍需按上游 ABI 逐项补。

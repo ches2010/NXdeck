@@ -41,6 +41,7 @@ struct Module {
     const char* strtab = nullptr;
     size_t strsize = 0;
     std::vector<std::string> needed;
+    std::vector<std::string> unresolved_names;  // first few, for HLE planning
 
     bool Load(const char* file_path, std::string& error);
     // Same carrier, but from an in-memory ELF image (used for build-time

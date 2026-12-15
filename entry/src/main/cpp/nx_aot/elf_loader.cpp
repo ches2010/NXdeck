@@ -55,12 +55,30 @@ bool IsRwx(int prot) {
 
 }  // namespace
 
+namespace {
+// OHOS keeps libc out of the global symbol scope for dlopen'd objects, so a
+// guest module that calls memcpy/malloc resolves to nothing via RTLD_DEFAULT.
+// Keep one handle open and look there as a second chance.
+void* LibcHandle() {
+    static void* handle = dlopen("libc.so", RTLD_LAZY | RTLD_GLOBAL);
+    return handle;
+}
+}  // namespace
+
 void* DefaultResolve(const char* name, void* user) {
     (void)user;
     if (name == nullptr || name[0] == '\0') {
         return nullptr;
     }
-    return dlsym(RTLD_DEFAULT, name);
+    void* found = dlsym(RTLD_DEFAULT, name);
+    if (found != nullptr) {
+        return found;
+    }
+    void* libc = LibcHandle();
+    if (libc != nullptr) {
+        found = dlsym(libc, name);
+    }
+    return found;
 }
 
 bool Module::Load(const char* file_path, std::string& error) {
@@ -87,6 +105,7 @@ bool Module::LoadImage(const uint8_t* image, size_t size, std::string& error) {
     relocs = RelocStat{};
     needed.clear();
     soname.clear();
+    unresolved_names.clear();
 
     if (image == nullptr || size < sizeof(Elf64_Ehdr)) {
         error = "image too small";
@@ -268,7 +287,11 @@ bool Module::LoadImage(const uint8_t* image, size_t size, std::string& error) {
         if (local != nullptr) {
             return local;
         }
-        return DefaultResolve(name, nullptr);
+        void* external = DefaultResolve(name, nullptr);
+        if (external == nullptr && unresolved_names.size() < 8) {
+            unresolved_names.push_back(std::string(name));
+        }
+        return external;
     };
 
     auto apply = [&](uintptr_t off, size_t sz) {
@@ -347,6 +370,7 @@ void Module::Unload() {
     strsize = 0;
     soname.clear();
     needed.clear();
+    unresolved_names.clear();
     relocs = RelocStat{};
 }
 
