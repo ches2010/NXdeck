@@ -15,6 +15,7 @@ import argparse
 import json
 import os
 import re
+import shutil
 import tempfile
 import zipfile
 
@@ -91,16 +92,64 @@ def make_demo(root, title_id="0100DEAD00000001", name="NXDeck Test Game",
         json.dump(manifest, f, indent=2, ensure_ascii=False)
 
 
+def elf64_aarch64(path):
+    with open(path, "rb") as f:
+        h = f.read(20)
+    return (len(h) >= 20 and h[:4] == b"\x7fELF" and h[4] == 2 and h[5] == 1
+            and h[18:20] == b"\xb7\x00")
+
+
+def make_game_dir(src, out, title_id, name, engine="deck", version="1.0.0"):
+    """Wrap an upstream rewriter output (profile.tsv + mods/ + RomFS/) into a .nxpack."""
+    if not TITLE_RE.match(title_id or ""):
+        raise SystemExit("--title-id must be 16 hex chars (the game's program id)")
+    if not os.path.isfile(os.path.join(src, "profile.tsv")):
+        raise SystemExit("profile.tsv missing in " + src + " (dm/games/game.py profile <id> <out>)")
+    mods = os.path.join(src, "mods")
+    if not os.path.isdir(mods):
+        raise SystemExit("mods/ missing in " + src + " (dm/tools/patch_nso.py output)")
+    good = 0
+    for n in sorted(os.listdir(mods)):
+        if not n.endswith(".patched.bin"):
+            continue
+        if elf64_aarch64(os.path.join(mods, n)):
+            good += 1
+        else:
+            print("warn: %s is not ELF64 aarch64; the device will refuse it" % n)
+    if good == 0:
+        raise SystemExit("no ELF64 aarch64 *.patched.bin in " + mods)
+
+    tmp = tempfile.mkdtemp()
+    dst = os.path.join(tmp, "payload")
+    shutil.copytree(src, dst)
+    manifest = {
+        "schema": 1,
+        "titleId": title_id,
+        "name": name,
+        "version": version,
+        "engine": engine,
+        "entry": "payload/profile.tsv",
+        "data": "payload/RomFS",
+    }
+    with open(os.path.join(tmp, "manifest.json"), "w", encoding="utf-8") as f:
+        json.dump(manifest, f, indent=2, ensure_ascii=False)
+    print("modules: %d, profile.tsv: ok" % good)
+    pack(tmp, out)
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument("--dir", help="pack root layout folder")
+    ap.add_argument("--game-dir", help="upstream rewriter output (profile.tsv + mods/ + RomFS/)")
     ap.add_argument("--out", required=True, help="output .nxpack path")
     ap.add_argument("--demo", action="store_true", help="generate a ready test pack")
     ap.add_argument("--title-id", default="0100DEAD00000001", help="16 hex chars")
     ap.add_argument("--name", default="NXDeck Test Game")
     ap.add_argument("--engine", default="nxdemo", help="engine id routed via nx_engine_ids()")
     args = ap.parse_args()
-    if args.demo:
+    if args.game_dir:
+        make_game_dir(args.game_dir, args.out, args.title_id, args.name, args.engine)
+    elif args.demo:
         tmp = tempfile.mkdtemp()
         make_demo(tmp, args.title_id, args.name, args.engine)
         pack(tmp, args.out)

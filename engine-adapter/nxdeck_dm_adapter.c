@@ -98,16 +98,21 @@ static int deck_init(const NxEngineConfig *cfg) {
 /* A rewritten module must be an ELF64 aarch64 image; handing upstream anything else
  * would fail inside load_modules, where a die() takes the whole app with it. */
 static int is_elf64_aarch64(const char *path) {
-    unsigned char h[20];
+    unsigned char h[64];
+    struct stat st;
+    if (stat(path, &st) != 0 || st.st_size < 4096) return 0;   /* a rewritten module is at least tens of KB */
     FILE *f = fopen(path, "rb");
     if (f == NULL) return 0;
     size_t n = fread(h, 1, sizeof h, f);
     fclose(f);
-    if (n < 20) return 0;
+    if (n < 64) return 0;
     if (!(h[0] == 0x7f && h[1] == 'E' && h[2] == 'L' && h[3] == 'F')) return 0;
     if (h[4] != 2) return 0;                       /* ELFCLASS64 */
     if (h[5] != 1) return 0;                       /* little endian */
-    return h[18] == 0xb7 && h[19] == 0x00;         /* EM_AARCH64 */
+    if (h[18] != 0xb7 || h[19] != 0x00) return 0;  /* EM_AARCH64 */
+    if (h[16] != 3 || h[17] != 0x00) return 0;     /* ET_DYN (the rewriter emits a shared object) */
+    if (h[56] == 0 && h[57] == 0) return 0;        /* e_phnum must not be zero */
+    return 1;
 }
 
 /* Upstream's runtime host calls die() (which ends the process) when the pack has no

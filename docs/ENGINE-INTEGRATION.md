@@ -108,3 +108,34 @@ NXdeck 壳（ArkTS，不变）
 避免把无效模块交给上游 `load_modules`（那里失败会 `die()` 掉整个进程）。
 
 > 注：`.nxpack` 把内容放在 `payload/` 下，而上游按包根读取；适配层检测到 `<root>/payload` 会把 dm 的根指向它，所以包里保持 `payload/profile.tsv`、`payload/mods/…` 即可。
+
+## 8. A5：PC 侧出包（真实镜像）
+
+镜像与密钥只留在你自己的机器上；仓库与发布物只有工具。
+
+```bash
+# 0) 取上游（固定 SHA，与 HAP 内的引擎同源）
+git clone https://github.com/hashiqi12138/nxnative.git && cd nxnative
+git checkout c102917cbd0fa1f8a3bc815914b293dedd550e0b
+python3 -m pip install capstone nsz zstd
+
+# 1) 用你自己的密钥解包、取出程序与 romfs（命令以上游 docs/UNPACKING.md 为准）
+#    产出目录约定：<dump>/main / <dump>/sdk / <dump>/subsdk0 + <dump>/RomFS/
+
+# 2) 指令级重写（上游 patch_nso.py；目标 ohos）
+#    产物：<game>/mods/*.patched.bin
+
+# 3) 生成运行时 profile 表
+python3 dm/games/game.py profile <titleId> <game>/profile.tsv
+
+# 4) 打成 .nxpack（把 <game>/ 整目录带进来：profile.tsv + mods/ + RomFS/）
+python3 tools/make_nxpack.py --game-dir <game> --out game.nxpack \
+    --title-id <titleId> --name "你的游戏名"
+
+# 5) 出包前自检（与设备端的守卫同一套规则）
+python3 tools/check_nxpack.py game.nxpack      # 期望 result: READY
+```
+
+`check_nxpack.py` 的判定与 `engine-adapter/nxdeck_dm_adapter.c` 一致：schema、titleId、`profile.tsv`、
+`mods/*.patched.bin` 必须是 **ELF64 / little-endian / EM_AARCH64 / ET_DYN / e_phnum>0 / ≥4 KB**，
+缺 RomFS 只告警。设备端先过同一组检查再交给 dm，避免 `load_modules` 里 `die()` 掉整个进程。
