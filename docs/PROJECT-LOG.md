@@ -62,6 +62,7 @@
 | v0.13.6 | 守卫加模块校验：`*.patched.bin` 必须是 ELF64/aarch64，否则不予启动（避免 `load_modules` 里 `die()`）；文档补包布局 v2；附负向测试包 | 待真机：`[RED] not an ELF64 aarch64 module: …/fake.patched.bin` |
 | v0.13.7 | 修 D16：`.nxpack` 内容在 `payload/` 下，而上游按包根找 `profile.tsv`/`mods/`，导致守卫永远报「no profile.tsv」；适配层检测 `<root>/payload` 并把 dm 的根指向它 | 待真机：换成带 profile 的包后应报模块不是 ELF |
 | v0.13.8 | A5 工具链：`make_nxpack.py --game-dir`（上游重写产物直接打包）、新增 `check_nxpack.py`（与设备守卫同规则，READY/REJECT）；守卫加 ET_DYN/e_phnum/≥4 KB 三项，防假模块进 dm | 本地自测：v2 包 READY；bad 包 REJECT（not an ELF）；旧空包 REJECT（缺 profile 与模块） |
+| v0.13.9（工具/文档） | 新增 `tools/nxpack_studio.py`（Tkinter GUI + CLI 打包应用）与 `docs/PC-GUIDE.md`（含现有工具检索：上游 `pack_game.py`/`.nxpk`、`mkhap.py`、社区前端、`nup-extractor`） | 本地 CLI 自测：合成目录 → 出包 → `check_nxpack` READY |
 
 ## 3. 缺陷与修复记录
 
