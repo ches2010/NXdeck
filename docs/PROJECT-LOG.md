@@ -64,6 +64,7 @@
 | v0.13.8 | A5 工具链：`make_nxpack.py --game-dir`（上游重写产物直接打包）、新增 `check_nxpack.py`（与设备守卫同规则，READY/REJECT）；守卫加 ET_DYN/e_phnum/≥4 KB 三项，防假模块进 dm | 本地自测：v2 包 READY；bad 包 REJECT（not an ELF）；旧空包 REJECT（缺 profile 与模块） |
 | v0.13.9（工具/文档） | 新增 `tools/nxpack_studio.py`（Tkinter GUI + CLI 打包应用）与 `docs/PC-GUIDE.md`（含现有工具检索：上游 `pack_game.py`/`.nxpk`、`mkhap.py`、社区前端、`nup-extractor`） | 本地 CLI 自测：合成目录 → 出包 → `check_nxpack` READY |
 | v0.14.0（工具/文档） | Linux 打包指引 + `tools/nxdeck_pack.ipynb`（ModelScope/Jupyter：clone 工具→校验→打包→复检 → sha256）；notebook 结构与代码已本地校验 | 13 cells，全部代码单元 compile 通过 |
+| v0.14.1（工具） | notebook 扩到全流程：解包检查 → 逐模块重写（`patch_nso.py <NSO> <out> <name>`）→ `game.py profile` → RomFS 硬链接 → 校验 → 打包 → sha256 | 15 cells，代码单元全部 compile 通过 |
 
 ## 3. 缺陷与修复记录
 
