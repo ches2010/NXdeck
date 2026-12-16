@@ -59,6 +59,7 @@ NXDeck/
 | 引擎自检（init/shutdown，不建会话） | v0.8.0 | 详情页「引擎自检」显示 `自检通过 · vkdemo 0.9.0 · N ms` |
 | AOT 载体（分段 / W^X / RELA / HLE） | v0.9.0–v0.10.0 | 真机：`segments=4 syms=10 relocs(rel=4 glob=4 jmp=4) unresolved=0 rwx=0`，`guest_answer()=42`、`guest_sum(10)=55` |
 | 外置引擎投放（`files/engines`） | v0.10.0 | 代码完成；待上游 `.so` 导入后验证（清单应出现 `[external]` 条目） |
+| 存档快照（平台侧，`saves/`） | v0.11.0–v0.11.2 | 真机：创建 / 恢复 / 清理 / 空态四条路径通过；`vk.log` 有 `save demo written` |
 | 真实兼容层引擎 | — | 未接入（等上游产物） |
 | 快照 / 存档 | — | 未做（需引擎状态接口） |
 

@@ -68,8 +68,12 @@ function dirSize(path: string): number {
 function stamp(): string {
   const d = new Date();
   const p = (n: number): string => (n < 10 ? '0' + n : '' + n);
+  // Millisecond suffix: two snapshots in the same second must not collide
+  // (observed on device: the second create silently replaced the first one).
+  const ms = d.getMilliseconds();
   return '' + d.getFullYear() + p(d.getMonth() + 1) + p(d.getDate()) + '-' +
-    p(d.getHours()) + p(d.getMinutes()) + p(d.getSeconds());
+    p(d.getHours()) + p(d.getMinutes()) + p(d.getSeconds()) + '-' +
+    (ms < 10 ? '00' : ms < 100 ? '0' : '') + ms;
 }
 
 function formatSize(bytes: number): string {

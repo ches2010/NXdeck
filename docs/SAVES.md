@@ -9,7 +9,7 @@ files/
   games/<titleId>/
     saves/                    ← 引擎把存档写在这里（目录名固定）
   snapshots/<titleId>/
-    <YYYYMMDD-HHmmss>/        ← 壳在快照时整目录复制，最多保留 5 份
+    <YYYYMMDD-HHmmss-SSS>/        ← 壳在快照时整目录复制，最多保留 5 份
 ```
 
 - 引擎只需保证「存档落在 `games/<titleId>/saves/`」，不需要实现任何接口；
