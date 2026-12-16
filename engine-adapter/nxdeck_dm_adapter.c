@@ -94,6 +94,21 @@ static int deck_init(const NxEngineConfig *cfg) {
     return NX_OK;
 }
 
+/* A rewritten module must be an ELF64 aarch64 image; handing upstream anything else
+ * would fail inside load_modules, where a die() takes the whole app with it. */
+static int is_elf64_aarch64(const char *path) {
+    unsigned char h[20];
+    FILE *f = fopen(path, "rb");
+    if (f == NULL) return 0;
+    size_t n = fread(h, 1, sizeof h, f);
+    fclose(f);
+    if (n < 20) return 0;
+    if (!(h[0] == 0x7f && h[1] == 'E' && h[2] == 'L' && h[3] == 'F')) return 0;
+    if (h[4] != 2) return 0;                       /* ELFCLASS64 */
+    if (h[5] != 1) return 0;                       /* little endian */
+    return h[18] == 0xb7 && h[19] == 0x00;         /* EM_AARCH64 */
+}
+
 /* Upstream's runtime host calls die() (which ends the process) when the pack has no
  * profile.tsv or no rewritten module. Check first so the shell gets -4, not a crash. */
 static int pack_ready(const char *root) {
@@ -104,19 +119,23 @@ static int pack_ready(const char *root) {
         dlog("[RED] no profile.tsv under %s (a runtime build needs the pack's table)", root);
         return 0;
     }
-    int n = 0;
+    int n = 0, bad = 0;
     snprintf(p, sizeof p, "%s/mods", root);
     DIR *d = opendir(p);
     if (d != NULL) {
         struct dirent *e;
+        char full[1400];
         while ((e = readdir(d)) != NULL) {
             size_t l = strlen(e->d_name);
-            if (l > 12 && strcmp(e->d_name + l - 12, ".patched.bin") == 0) n++;
+            if (l <= 12 || strcmp(e->d_name + l - 12, ".patched.bin") != 0) continue;
+            snprintf(full, sizeof full, "%s/%s", p, e->d_name);
+            if (is_elf64_aarch64(full)) n++;
+            else { bad++; dlog("[RED] not an ELF64 aarch64 module: %s", full); }
         }
         closedir(d);
     }
     if (n == 0) {
-        dlog("[RED] no *.patched.bin under %s/mods", root);
+        dlog("[RED] no usable *.patched.bin under %s/mods (%d rejected)", p, bad);
         return 0;
     }
     dlog("pack: profile.tsv ok, %d module(s)", n);

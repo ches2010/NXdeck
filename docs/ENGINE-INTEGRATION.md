@@ -91,3 +91,18 @@ NXdeck 壳（ArkTS，不变）
 | A4 | ⏳ 待真机 | 需安装 v0.13.0 后看设置页「引擎全部自检」是否出现 `deck ✓` |
 
 构建方式：`build-hap.yml` 在 hvigor 之前按固定 SHA 拉上游、拷入适配层与契约头、调 `dm/ohos/build_ohos.py --lib`，再把产物放进 `entry/libs/arm64-v8a/`；该步骤 `continue-on-error`，上游不可达时 HAP 仍可出，只是没有 `deck` 引擎。
+
+## 7. 包布局 v2（上游要求）
+
+上游运行时宿主从沙箱里按固定路径读取，包解开后必须是：
+
+```
+<game_root>/profile.tsv            必需；`dm/games/game.py profile <titleId> <out>` 生成
+<game_root>/mods/*.patched.bin     必需；`dm/tools/patch_nso.py` 重写后的模块（ELF64 aarch64）
+<game_root>/RomFS/…                romfs 内容（可选，缺则游戏读不到资源）
+<game_root>/shaders.dmsv           可选；离线 SPIR-V 库
+```
+
+对应 `.nxpack` 的 `payload/`：`payload/profile.tsv`、`payload/mods/…`、`payload/RomFS/…`。
+适配层在 `start()` 前检查 profile 与模块：模块必须通过 ELF64/aarch64 头校验，否则返回 `-4` 并写 `deck.log`，
+避免把无效模块交给上游 `load_modules`（那里失败会 `die()` 掉整个进程）。
