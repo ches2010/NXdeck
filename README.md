@@ -135,3 +135,5 @@ Apache-2.0
 4. 点「运行」：设置页显示引擎 `nxdemo`，运行页进入 running，hilog 出现 `nxdemo: start title=...`；
 5. 返回键停止、卸载游戏，确认目录与索引清除。
 - `docs/PC-GUIDE.md` —— PC 侧打包指引：自有镜像 → 重写 → profile → `.nxpack`，含失败对照表与现成工具检索。
+- `docs/PC-GUIDE-LINUX.md` —— Linux 打包指引（含 ModelScope Notebook 注意事项）。
+- `tools/nxdeck_pack.ipynb` —— 可直接在 ModelScope/Jupyter 执行的打包 notebook。
