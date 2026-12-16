@@ -50,6 +50,7 @@
 | v0.11.1 | `vkdemo 0.10.0` 写 `saves/demo-session.txt` canary，快照链路可真机验证 | Run #74；HAP 2,013,536 B，sha256 `db4f7694…ac6a7b`；真机 `saves create/restore/clear` 全通过 |
 | v0.11.2 | 快照时间戳加毫秒后缀，消除同秒点击时第二次覆盖第一次的问题 | 源真机日志：20261216-110426 出现两次 |
 | v0.11.3（工具/数据） | `make_nxpack.py` 支持自定义 titleId/name/engine；交付三份带图标测试包（nxdemo/vkdemo/aottest） | 仅工具与文档，HAP 不变 |
+| v0.11.4（工具/文档） | N2 准入闸门：`tools/inspect_engine.py` 静态检查 ELF/导出符号/W^X，已用 HAP 内 4 个 `.so` 自测（3 READY、nxhost REJECT） | 仅工具与文档，HAP 不变 |
 
 ## 3. 缺陷与修复记录
 

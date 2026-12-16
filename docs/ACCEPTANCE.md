@@ -187,7 +187,7 @@
 | 编号 | 未达成项 | 归属条款 | 性质 |
 |---|---|---|---|
 | N1 | ~~仓库缺 `LICENSE` 文件~~ | §2 许可 | **已补（v0.11.0）**：取自 apache.org 官方全文，11,358 B |
-| N2 | 真实引擎未接入 | §8 / §12 M1 真实后端 | 外部依赖 |
+| N2 | 真实引擎未接入 | §8 / §12 M1 真实后端 | 外部依赖；准入闸门已备：`tools/inspect_engine.py`。2026-12-16 核对：S2Arm v0.8.3 无 `libS2AEngine.so` 资产，`ohos/` 最新提交 `86854d7` 仍在修调试/落盘（Draft）；NX2Harmony v0.3.0 仅 Windows 工具包 |
 | N3 | 静态 TLS 偏移未证实 | §9 musl TLS | 需引擎随包后可测 |
 | N4 | 16 KB 页设备未实测 | §9 16 KB 载体 | 缺设备 |
 | N5 | 测试包数量少 | §9 多游戏 | **已补（v0.11.3 工具/数据）**：`tools/make_nxpack.py` 支持 `--title-id/--name/--engine`，已生成 `nxdemo/vkdemo/aottest` 三份包（只交付、不入库）；待导入真机验证 |

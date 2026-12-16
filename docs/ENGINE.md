@@ -140,3 +140,30 @@ extern "C" const char* nx_engine_stats(void);   /* JSON，调用方不释放 */
 
 > 注意：`dlopen` 来自 `files/` 的 `.so` 依赖同一套命名空间限制。如果上游产物还依赖它自己的
 > 兄弟 `.so`，请一并导入并把 `DT_NEEDED` 名字对齐（当前宿主不递归加载依赖，见 `docs/AOT.md`）。
+
+## 9. 上游产物准入检查（N2 的放行闸门）
+
+真实引擎产物到位后，**先运行检查工具，不要直接接**：
+
+```bash
+python tools/inspect_engine.py <path/to/libS2AEngine.so>
+# 或一次检查多个：
+python tools/inspect_engine.py libS2AEngine.so libnxengine.so
+```
+
+工具只读 ELF 文件头/动态符号表，**不执行任何代码、不接触游戏数据**，输出：
+
+| 判定 | 含义 |
+|---|---|
+| `READY` | aarch64 ELF64 `ET_DYN`，导出 `nx_engine_get_api`，无 W+X 段；可以进入适配器接线 |
+| `REJECT` + 原因 | `missing export: nx_engine_get_api` / `not an aarch64 ELF64 shared object` / `has W+X program header` |
+
+可选导出 `nx_engine_ids`（引擎路由需要）与 `nx_engine_stats`（性能 HUD 需要）；缺这两个仍可 `READY`，但对应功能降级。
+
+**上游现状（2026-12-16 实际核对）：**
+
+- S2Arm 最新发布 `v0.8.3`（2026-12-14），资产为 Linux/Windows/Android/iOS/macOS 客户端与 `payload.pkg`，**没有 `libS2AEngine.so`**；
+  `ohos/` 最新提交 `86854d7`（2026-12-15 20:18Z）仍在修鸿蒙侧调试开关读取与状态档案落盘路径，按其自述仍是 Draft；
+- NX2Harmony 最新发布 `v0.3.0`（2026-12-06），资产只有 Windows x64 工具包 zip，**未公开可重打包的引擎 `.so`**。
+
+因此 N2 仍属"等上游产物"，不是实现缺陷。上游一有新产物，按本节工具过闸 → 填 `engine-adapter/s2arm_adapter.c` / `nx2harmony_adapter.c` 的 TODO → 重新构建并跑「引擎全部自检」。
