@@ -62,7 +62,8 @@ jobs:
           cp out/libdmhost.so ../entry/libs/arm64-v8a/libnxdeckengine.so
           ls -la ../entry/libs/arm64-v8a/
           test -s ../entry/libs/arm64-v8a/libnxdeckengine.so
-          "$OHOS_NDK_HOME/native/llvm/bin/llvm-readelf" --dyn-syms ../entry/libs/arm64-v8a/libnxdeckengine.so | grep -q nx_engine_get_api
+          "$OHOS_NDK_HOME/native/llvm/bin/llvm-readelf" --dyn-syms ../entry/libs/arm64-v8a/libnxdeckengine.so > "$PWD/engine-syms.txt"
+          grep -q nx_engine_get_api "$PWD/engine-syms.txt"
           echo "engine lib ok: $(stat -c%s ../entry/libs/arm64-v8a/libnxdeckengine.so) bytes"
 
       - name: Install dependencies with ohpm

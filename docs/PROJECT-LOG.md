@@ -56,6 +56,7 @@
 | v0.13.0 | 引擎接入（路线 A）：上游 `dm`（MIT）按固定 SHA 在 CI 编为 `libnxdeckengine.so`，随 HAP 出厂；`kCandidates` 增该名；适配层导出 `nx_engine_get_api/ids/stats` | 构建 #84：HAP 5,497,442 B，内含 3,483,152 B 引擎库；待真机自检 |
 | v0.13.1 | 适配层加 `deck.log`（init/start/guest/stop/shutdown 全程落盘）+ 版本串 0.1.1；测试包生成器补 `mods/`、`RomFS/` 骨架 | 待真机：装包后 `logs/deck.log` 应出现 `start: title=… root=…` |
 | v0.13.2 | 修 D13：适配层把 `OHNativeWindow` 误写成 `OH_NativeWindow` 致引擎编译失败，而 `continue-on-error` 让 v0.13.1 静默退化为无引擎 HAP；改为构建即校验 `.so` 存在且导出 `nx_engine_get_api`，失败即红 | 待验证：HAP 内应含 3.4 MB 引擎库 |
+| v0.13.3 | 校验步骤 `llvm-readelf \| grep -q` 在 `pipefail` 下被 SIGPIPE 判死（exit 74），改为先落文件再 grep | run #90：`compiled 335 sources, 0 failed`、`stripped … 3402 KB`，失败只在校验 |
 
 ## 3. 缺陷与修复记录
 

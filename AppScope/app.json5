@@ -2,8 +2,8 @@
   "app": {
     "bundleName": "com.nxdeck.player",
     "vendor": "nxdeck",
-    "versionCode": 1001302,
-    "versionName": "0.13.2",
+    "versionCode": 1001303,
+    "versionName": "0.13.3",
     "icon": "$media:app_icon",
     "label": "$string:app_name"
   }
