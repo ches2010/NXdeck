@@ -1,0 +1,108 @@
+name: Probe upstream dmhost build
+
+# 只验证「能不能在 CI 的鸿蒙工具链下编出 libdmhost.so」，不产出 HAP、不影响主构建。
+# 手动触发；成功后我们再把产物接进 engine-adapter。
+on:
+  workflow_dispatch:
+    inputs:
+      upstream_sha:
+        description: 'hashiqi12138/nxnative commit SHA'
+        required: false
+        default: 'c102917cbd0fa1f8a3bc815914b293dedd550e0b'
+      release:
+        description: 'build with --release'
+        type: boolean
+        default: true
+
+permissions:
+  contents: read
+
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - name: Checkout NXdeck
+        uses: actions/checkout@v4
+
+      - name: Install build tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y glslc python3 zstd
+          glslc --version || true
+
+      - name: Setup HarmonyOS command line tools
+        uses: ErBWs/setup-ohos@v2
+        with:
+          version: '26.0.1.450'
+          cache: true
+
+      - name: Fetch upstream dm (pinned)
+        env:
+          SHA: ${{ github.event.inputs.upstream_sha || 'c102917cbd0fa1f8a3bc815914b293dedd550e0b' }}
+        run: |
+          mkdir -p upstream && cd upstream
+          git init -q .
+          git remote add origin https://github.com/hashiqi12138/nxnative.git
+          git fetch -q --depth 1 origin "$SHA"
+          git checkout -q FETCH_HEAD
+          echo "upstream head: $(git rev-parse HEAD)"
+          du -sh . || true
+          ls dm | head -30
+
+      - name: Locate OHOS SDK
+        id: sdk
+        run: |
+          echo "HOS_SDK_HOME=$HOS_SDK_HOME"
+          echo "OHOS_NDK_HOME=$OHOS_NDK_HOME"
+          for c in "$HOS_SDK_HOME" "$OHOS_NDK_HOME" "$DEVECO_SDK_HOME"; do
+            [ -n "$c" ] && echo "candidate: $c" && ls "$c" 2>/dev/null | head
+          done
+          sdk=""
+          for c in "$HOS_SDK_HOME" "$OHOS_NDK_HOME" "$DEVECO_SDK_HOME"; do
+            if [ -n "$c" ] && [ -x "$c/native/llvm/bin/clang" ]; then sdk="$c"; break; fi
+            if [ -n "$c" ] && [ -x "$c/openharmony/native/llvm/bin/clang" ]; then sdk="$c/openharmony"; break; fi
+          done
+          if [ -z "$sdk" ]; then
+            sdk="$(dirname "$(dirname "$(dirname "$(command -v clang)")")")"
+          fi
+          echo "using sdk: $sdk"
+          [ -x "$sdk/native/llvm/bin/clang" ] || { echo "no clang under $sdk" >&2; exit 1; }
+          echo "sdk=$sdk" >> "$GITHUB_OUTPUT"
+
+      - name: Build libdmhost.so
+        env:
+          GLSLC: /usr/bin/glslc
+        run: |
+          cd upstream
+          python3 dm/ohos/build_ohos.py --lib --sdk "${{ steps.sdk.outputs.sdk }}" --out "$PWD/out" \
+            ${{ (github.event.inputs.release == 'false') && '' || '--release' }} 2>&1 | tee "$PWD/build.log" | tail -80
+
+      - name: Inspect result
+        run: |
+          cd upstream
+          ls -la out || true
+          f="$(find out -name 'libdmhost.so' | head -n 1)"
+          if [ -z "$f" ]; then echo "no libdmhost.so" >&2; exit 1; fi
+          echo "lib: $f ($(stat -c%s "$f") bytes)"
+          file "$f"
+          "${{ steps.sdk.outputs.sdk }}/native/llvm/bin/llvm-readelf" -h "$f" | head -20 || readelf -h "$f" | head -20
+          "${{ steps.sdk.outputs.sdk }}/native/llvm/bin/llvm-readelf" --dyn-syms "$f" | wc -l || true
+          cp "$f" "$GITHUB_WORKSPACE/libdmhost.so"
+
+      - name: Upload libdmhost
+        uses: actions/upload-artifact@v4
+        with:
+          name: libdmhost-ohos
+          path: libdmhost.so
+          if-no-files-found: error
+          retention-days: 14
+
+      - name: Upload build log on failure
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: build-log
+          path: upstream/build.log
+          if-no-files-found: ignore
+          retention-days: 7
