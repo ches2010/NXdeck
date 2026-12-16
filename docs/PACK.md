@@ -61,3 +61,19 @@ payload/               必需（游戏派生文件：程序与数据）
 python tools/make_nxpack.py --demo --out nxdeck-test.nxpack
 python tools/make_nxpack.py --dir <pack_root> --out my.nxpack
 ```
+
+`--demo` 支持自定义主键与引擎 id，可一次造出多个不冲突的测试条目：
+
+```
+python tools/make_nxpack.py --demo --out nxdeck-vk.nxpack \
+  --title-id 0100DEAD00000002 --name "NXDeck VK Test" --engine vkdemo
+python tools/make_nxpack.py --demo --out nxdeck-aot.nxpack \
+  --title-id 0100DEAD00000003 --name "NXDeck AOT Test" --engine aottest
+```
+
+生成器会在包根写入带引擎配色的 `icon.png`（Pillow 可用时；不可用则省略，图标是可选字段）。
+注意：
+
+- `titleId` 必须 16 位十六进制且**互不相同**，否则同 titleId 的导入会覆盖旧安装；
+- `engine` 必须能被某个引擎的 `nx_engine_ids()` 匹配，否则启动返回 `-5`；
+- 测试包只是数据，**不入库、不随 HAP 分发**（见方案书 §10）。

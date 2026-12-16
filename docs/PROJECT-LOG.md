@@ -49,6 +49,7 @@
 | v0.11.0 | 补 `LICENSE`（Apache-2.0 官方全文 11,358 B）；M3 补齐存档快照（`saves/` 目录级，最多 5 份，恢复/清理，卸载同清） | Run #71；HAP 2,012,456 B，sha256 `469188d7…c5e7c` |
 | v0.11.1 | `vkdemo 0.10.0` 写 `saves/demo-session.txt` canary，快照链路可真机验证 | Run #74；HAP 2,013,536 B，sha256 `db4f7694…ac6a7b`；真机 `saves create/restore/clear` 全通过 |
 | v0.11.2 | 快照时间戳加毫秒后缀，消除同秒点击时第二次覆盖第一次的问题 | 源真机日志：20261216-110426 出现两次 |
+| v0.11.3（工具/数据） | `make_nxpack.py` 支持自定义 titleId/name/engine；交付三份带图标测试包（nxdemo/vkdemo/aottest） | 仅工具与文档，HAP 不变 |
 
 ## 3. 缺陷与修复记录
 
