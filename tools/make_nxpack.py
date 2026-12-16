@@ -57,9 +57,14 @@ def make_demo(root, title_id="0100DEAD00000001", name="NXDeck Test Game",
         f.write(b"NXDEMO" + bytes(56))
     with open(os.path.join(root, "payload", "data", "readme.txt"), "w", encoding="utf-8") as f:
         f.write("NXDeck test pack data\nengine=" + engine + "\n")
+    for d in ("mods", "RomFS"):
+        os.makedirs(os.path.join(root, "payload", d), exist_ok=True)
+        with open(os.path.join(root, "payload", d, ".keep"), "w", encoding="utf-8") as f:
+            f.write("")
     try:
         from PIL import Image, ImageDraw
-        colors = {"nxdemo": (31, 111, 235), "vkdemo": (90, 200, 250), "aottest": (74, 222, 128)}
+        colors = {"nxdemo": (31, 111, 235), "vkdemo": (90, 200, 250), "aottest": (74, 222, 128),
+                  "deck": (168, 85, 247)}
         base = colors.get(engine, (31, 111, 235))
         img = Image.new("RGB", (128, 128), (18, 34, 55))
         d = ImageDraw.Draw(img)

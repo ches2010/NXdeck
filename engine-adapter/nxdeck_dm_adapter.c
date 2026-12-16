@@ -11,11 +11,13 @@
 //   dm_ohos_front_surface_lost()          drops the swapchain built on that surface
 //   dm_ohos_prepare_exit(why)             flushes host state and drains graphics before teardown
 
+#include <stdarg.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <pthread.h>
+#include <time.h>
 #include <unistd.h>
 #include <sys/stat.h>
 #include <native_window/external_window.h>
@@ -38,6 +40,33 @@ static char      g_temp[1024];
 static char      g_files[1024];
 static char      g_cache[1024];
 static char      g_title[64];
+static FILE     *g_log;
+
+/* deck.log beside the other engine logs: <files>/logs/deck.log */
+static void dlog(const char *fmt, ...) {
+    if (g_log == NULL) return;
+    struct timespec ts;
+    clock_gettime(CLOCK_REALTIME, &ts);
+    struct tm tm;
+    localtime_r(&ts.tv_sec, &tm);
+    fprintf(g_log, "%04d-%02d-%02d %02d:%02d:%02d.%03ld ", tm.tm_year + 1900, tm.tm_mon + 1,
+            tm.tm_mday, tm.tm_hour, tm.tm_min, tm.tm_sec, ts.tv_nsec / 1000000);
+    va_list ap;
+    va_start(ap, fmt);
+    vfprintf(g_log, fmt, ap);
+    va_end(ap);
+    fputc('\n', g_log);
+    fflush(g_log);
+}
+
+static void open_log(void) {
+    if (g_log != NULL || g_files[0] == 0) return;
+    char dir[1100], path[1200];
+    snprintf(dir, sizeof dir, "%s/logs", g_files);
+    mkdir(dir, 0700);
+    snprintf(path, sizeof path, "%s/deck.log", dir);
+    g_log = fopen(path, "a");
+}
 
 static void copy_str(char *dst, size_t cap, const char *src) {
     if (!src) { dst[0] = 0; return; }
@@ -47,7 +76,9 @@ static void copy_str(char *dst, size_t cap, const char *src) {
 static void *guest_main(void *arg) {
     (void)arg;
     /* Runs the rewritten modules under the dm HLE host until the game returns. */
+    dlog("guest: entering dm_ohos_game_start root=%s save=%s temp=%s", g_root, g_save, g_temp);
     dm_ohos_game_start(g_root, g_save, g_temp);
+    dlog("guest: dm_ohos_game_start returned");
     __atomic_store_n(&g_running, 0, __ATOMIC_RELEASE);
     return NULL;
 }
@@ -57,12 +88,15 @@ static int deck_init(const NxEngineConfig *cfg) {
     if (cfg->abi_version != NX_ENGINE_ABI_VERSION) return NX_ERR_BAD_ARGS;
     copy_str(g_files, sizeof g_files, cfg->files_root);
     copy_str(g_cache, sizeof g_cache, cfg->cache_root);
+    open_log();
+    dlog("init: files=%s cache=%s abi=%u", g_files, g_cache, (unsigned)cfg->abi_version);
     return NX_OK;
 }
 
 static int deck_start(const NxSessionConfig *s, void *native_window) {
     if (!s || !s->game_root || !*s->game_root) return NX_ERR_BAD_ARGS;
     if (__atomic_load_n(&g_running, __ATOMIC_ACQUIRE)) return NX_ERR_ENGINE;   /* one session at a time */
+    open_log();
 
     copy_str(g_root, sizeof g_root, s->game_root);
     copy_str(g_title, sizeof g_title, s->title_id ? s->title_id : "unknown");
@@ -82,37 +116,52 @@ static int deck_start(const NxSessionConfig *s, void *native_window) {
         if (!stat(p, &st) && S_ISREG(st.st_mode)) setenv("DM_VK_SHADERS", p, 1);
     }
 
+    int surface_w = (int)s->width, surface_h = (int)s->height;
     if (native_window) {
         uint64_t id = 0;
-        if (OH_NativeWindow_GetSurfaceId((OHNativeWindow *)native_window, &id) == 0 && id) {
-            dm_ohos_front_set_surface(id, (int)s->width, (int)s->height);
+        if (OH_NativeWindow_GetSurfaceId((OH_NativeWindow *)native_window, &id) == 0 && id) {
+            dm_ohos_front_set_surface(id, surface_w, surface_h);
+            dlog("start: surface id=%llu %dx%d", (unsigned long long)id, surface_w, surface_h);
+        } else {
+            dlog("start: no surface id from the native window");
         }
+    } else {
+        dlog("start: no native window (headless)");
     }
 
+    dlog("start: title=%s root=%s", g_title, g_root);
     __atomic_store_n(&g_running, 1, __ATOMIC_RELEASE);
     if (pthread_create(&g_thread, NULL, guest_main, NULL) != 0) {
         __atomic_store_n(&g_running, 0, __ATOMIC_RELEASE);
+        dlog("start: pthread_create failed");
         return NX_ERR_ENGINE;
     }
     pthread_detach(g_thread);
+    dlog("start: guest thread launched");
     return NX_OK;
 }
 
 static int deck_stop(void) {
-    if (!__atomic_load_n(&g_running, __ATOMIC_ACQUIRE)) return NX_OK;
+    if (!__atomic_load_n(&g_running, __ATOMIC_ACQUIRE)) {
+        dlog("stop: idle");
+        return NX_OK;
+    }
+    dlog("stop: begin");
     /* Best effort: dm tears its host state down; the guest thread unwinds on its own. */
     dm_ohos_prepare_exit("nxdeck stop");
     dm_ohos_front_surface_lost();
     __atomic_store_n(&g_running, 0, __ATOMIC_RELEASE);
+    dlog("stop: done");
     return NX_OK;
 }
 
 static void deck_shutdown(void) {
     if (__atomic_load_n(&g_running, __ATOMIC_ACQUIRE)) (void)deck_stop();
+    dlog("shutdown");
     g_files[0] = g_cache[0] = 0;
 }
 
-static const char *deck_version(void) { return "deck(dm) 0.1.0"; }
+static const char *deck_version(void) { return "deck(dm) 0.1.1"; }
 
 NX_DECK_EXPORT const char *nx_engine_ids(void) { return "deck"; }
 
