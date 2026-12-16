@@ -119,7 +119,7 @@ static int deck_start(const NxSessionConfig *s, void *native_window) {
     int surface_w = (int)s->width, surface_h = (int)s->height;
     if (native_window) {
         uint64_t id = 0;
-        if (OH_NativeWindow_GetSurfaceId((OH_NativeWindow *)native_window, &id) == 0 && id) {
+        if (OH_NativeWindow_GetSurfaceId((OHNativeWindow *)native_window, &id) == 0 && id) {
             dm_ohos_front_set_surface(id, surface_w, surface_h);
             dlog("start: surface id=%llu %dx%d", (unsigned long long)id, surface_w, surface_h);
         } else {

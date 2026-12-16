@@ -55,6 +55,7 @@
 | v0.12.1（文档） | 生态检索：确认 nxnative(MIT,17.7k★)、鸿蒙分支、nxohos、dontstarve-harmony 已实现 NSO 重写+HLE+NVN→Vulkan；提出复用路线 A/B/C | 仅文档，HAP 不变 |
 | v0.13.0 | 引擎接入（路线 A）：上游 `dm`（MIT）按固定 SHA 在 CI 编为 `libnxdeckengine.so`，随 HAP 出厂；`kCandidates` 增该名；适配层导出 `nx_engine_get_api/ids/stats` | 构建 #84：HAP 5,497,442 B，内含 3,483,152 B 引擎库；待真机自检 |
 | v0.13.1 | 适配层加 `deck.log`（init/start/guest/stop/shutdown 全程落盘）+ 版本串 0.1.1；测试包生成器补 `mods/`、`RomFS/` 骨架 | 待真机：装包后 `logs/deck.log` 应出现 `start: title=… root=…` |
+| v0.13.2 | 修 D13：适配层把 `OHNativeWindow` 误写成 `OH_NativeWindow` 致引擎编译失败，而 `continue-on-error` 让 v0.13.1 静默退化为无引擎 HAP；改为构建即校验 `.so` 存在且导出 `nx_engine_get_api`，失败即红 | 待验证：HAP 内应含 3.4 MB 引擎库 |
 
 ## 3. 缺陷与修复记录
 
@@ -72,6 +73,7 @@
 | D10 | `tls delta=2723493288` | dlopen 模块使用**动态 TLS**，与 `tpidr_el0` 相距数 GB；报告中的 -272 是静态 TLS | 日志标注 `kind=dynamic`，统计加 `tlsStatic:false` | v0.9.2 日志 |
 | D11 | `unresolved=6` | libc 不在 dlopen 对象全局作用域；另含 `__register_frame_info` 等 3 类编译器运行时符号 | 解析链 `RTLD_DEFAULT → HLE → libc`；HLE 基础表置 no-op；打印未解析名 | v0.10.0 `unresolved=0` |
 | D12 | 诊断里引擎行仍是旧格式 | 批量替换脚本目标不匹配且**未加断言**，静默失败 | 修代码并补断言；v0.10.1 发布 | 该缺陷本身记入流程改进项 |
+| D13 | v0.13.1 的 HAP 只有 2.0 MB，引擎库没进包，但 CI 仍绿 | 适配层把 `OHNativeWindow` 写成 `OH_NativeWindow`，编译 2 处报错；该步 `continue-on-error: true` 把失败吞掉 | 改正类型名；删掉 `continue-on-error`，改为构建后 `test -s` + `readelf \| grep nx_engine_get_api`，缺库即失败 | run #88 日志 `compiled 335 sources, 1 failed` |
 
 ## 4. 关键决策（ADR 摘要）
 

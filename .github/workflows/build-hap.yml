@@ -44,7 +44,6 @@ jobs:
           command -v ohpm && ohpm -v || true
 
       - name: Build compatibility engine (upstream dm + NXdeck adapter)
-        continue-on-error: true
         env:
           GLSLC: /usr/bin/glslc
           UPSTREAM_SHA: c102917cbd0fa1f8a3bc815914b293dedd550e0b
@@ -62,6 +61,9 @@ jobs:
           mkdir -p ../entry/libs/arm64-v8a
           cp out/libdmhost.so ../entry/libs/arm64-v8a/libnxdeckengine.so
           ls -la ../entry/libs/arm64-v8a/
+          test -s ../entry/libs/arm64-v8a/libnxdeckengine.so
+          "$OHOS_NDK_HOME/native/llvm/bin/llvm-readelf" --dyn-syms ../entry/libs/arm64-v8a/libnxdeckengine.so | grep -q nx_engine_get_api
+          echo "engine lib ok: $(stat -c%s ../entry/libs/arm64-v8a/libnxdeckengine.so) bytes"
 
       - name: Install dependencies with ohpm
         run: ohpm install --all
