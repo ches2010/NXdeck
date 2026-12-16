@@ -15,6 +15,7 @@
 #include <vulkan/vulkan_ohos.h>
 
 #include <algorithm>
+#include <cerrno>
 #include <atomic>
 #include <chrono>
 #include <cmath>
@@ -608,6 +609,33 @@ static void destroy_device() {
     }
 }
 
+
+// The demo engine writes one small canary under the save convention
+// (docs/SAVES.md) so the platform snapshot flow can be exercised end to end
+// without a real compatibility engine. No game data is involved.
+static void write_demo_save(const NxSessionConfig* session) {
+    if (session == nullptr || session->game_root == nullptr || session->game_root[0] == '\0') {
+        vlog("save demo skipped: no game_root");
+        return;
+    }
+    std::string dir = std::string(session->game_root) + "/saves";
+    if (::mkdir(dir.c_str(), 0755) != 0 && errno != EEXIST) {
+        vlog("save demo mkdir failed %s", dir.c_str());
+        return;
+    }
+    std::string path = dir + "/demo-session.txt";
+    FILE* f = fopen(path.c_str(), "a");
+    if (f == nullptr) {
+        vlog("save demo open failed %s", path.c_str());
+        return;
+    }
+    fprintf(f, "vkdemo session title=%s extent=%ux%u transform=%d\n",
+             session->title_id != nullptr ? session->title_id : "?",
+             (unsigned)g_extent.width, (unsigned)g_extent.height, (int)g_transform);
+    fclose(f);
+    vlog("save demo written %s", path.c_str());
+}
+
 static int vk_session_start(const NxSessionConfig* session, void* native_window) {
     OHNativeWindow* win = (OHNativeWindow*)native_window;
     vlog("session start title=%s window=%p",
@@ -624,6 +652,7 @@ static int vk_session_start(const NxSessionConfig* session, void* native_window)
         destroy_device();
         return rc;
     }
+    write_demo_save(session);
     g_run = true;
     g_frame = 0;
     g_dt_n = 0;
@@ -651,7 +680,7 @@ static void vk_shutdown(void) {
 }
 
 static const char* vk_version(void) {
-    return "vkdemo 0.9.0";
+    return "vkdemo 0.10.0";
 }
 
 /* Optional engine export consumed by the host (nxhost resolves it with dlsym).
