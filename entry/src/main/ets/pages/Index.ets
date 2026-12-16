@@ -233,6 +233,7 @@ struct Index {
       text += '\n--- log ---\n' + log;
       text += '\n--- vk ---\n' + this.readLogFile(ctx, 'vk.log');
       text += '\n--- aot ---\n' + this.readLogFile(ctx, 'aot.log');
+      text += '\n--- deck ---\n' + this.readLogFile(ctx, 'deck.log');
       const dp = new picker.DocumentViewPicker();
       const opts = new picker.DocumentSaveOptions();
       opts.newFileNames = ['nxdeck-diag.txt'];
