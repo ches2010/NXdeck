@@ -53,6 +53,7 @@
 | v0.11.4（工具/文档） | N2 准入闸门：`tools/inspect_engine.py` 静态检查 ELF/导出符号/W^X，已用 HAP 内 4 个 `.so` 自测（3 READY、nxhost REJECT） | 仅工具与文档，HAP 不变 |
 | v0.12.0（文档） | 自研兼容引擎构建技术方案 v1.0（`docs/ENGINE-BUILD-PLAN.md`）：架构、HLE/线程/TLS/内存/NVN/着色器设计，E0–E6 闸门，30–50 人月估算 | 仅文档，HAP 不变 |
 | v0.12.1（文档） | 生态检索：确认 nxnative(MIT,17.7k★)、鸿蒙分支、nxohos、dontstarve-harmony 已实现 NSO 重写+HLE+NVN→Vulkan；提出复用路线 A/B/C | 仅文档，HAP 不变 |
+| v0.13.0 | 引擎接入（路线 A）：上游 `dm`（MIT）按固定 SHA 在 CI 编为 `libnxdeckengine.so`，随 HAP 出厂；`kCandidates` 增该名；适配层导出 `nx_engine_get_api/ids/stats` | 构建 #84：HAP 5,497,442 B，内含 3,483,152 B 引擎库；待真机自检 |
 
 ## 3. 缺陷与修复记录
 

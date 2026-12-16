@@ -80,3 +80,14 @@ NXdeck 壳（ArkTS，不变）
 3. **上游同步**：fork 用 16 个补丁跟随上游，我们固定在 SHA 上，升级需要重新验证；
 4. **逐游戏 profile**：`.nxpk` 里有 `profile.tsv`，我们暂用「运行时 profile」构建（不带 `--game`），需要把这份表塞进 `.nxpack`；
 5. **合规**：引擎 MIT，与仓库 Apache-2.0 并存；不引入任何游戏内容、密钥或固件。
+
+## 6. 进展（2026-12-16）
+
+| 步 | 状态 | 证据 |
+|---|---|---|
+| A1 | ✅ CI 编出上游库 | run #1：334 源文件 0 失败，`libdmhost.so` 3,481,728 B，aarch64 `ET_DYN` |
+| A2 | ✅ 适配层编进同一 `.so` | run #2：335 源文件 0 失败，导出 `nx_engine_get_api` / `nx_engine_ids` / `nx_engine_stats`（GLOBAL DEFAULT），3,483,336 B |
+| A3 | ✅ 随 HAP 出厂 | 构建 #84：HAP 5,497,442 B，内含 `libs/arm64-v8a/libnxdeckengine.so` 3,483,152 B |
+| A4 | ⏳ 待真机 | 需安装 v0.13.0 后看设置页「引擎全部自检」是否出现 `deck ✓` |
+
+构建方式：`build-hap.yml` 在 hvigor 之前按固定 SHA 拉上游、拷入适配层与契约头、调 `dm/ohos/build_ohos.py --lib`，再把产物放进 `entry/libs/arm64-v8a/`；该步骤 `continue-on-error`，上游不可达时 HAP 仍可出，只是没有 `deck` 引擎。
