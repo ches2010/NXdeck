@@ -60,6 +60,7 @@
 | v0.13.4 | 修 D15：空包启动时上游 `host_preload` 走 `die("[RED] game profile missing")`，`die()` 结束整个进程→闪退；适配层先查 `profile.tsv` 与 `mods/*.patched.bin`，缺则记 `deck.log` 并返回 `-4`，把崩溃变成可读错误 | 待真机：应见「引擎启动失败」而非闪退，`deck.log` 有 `[RED] no profile.tsv …` |
 | v0.13.5 | 诊断导出补 `deck` 分区（此前只导 nxdeck/vk/aot，引擎自己的日志看不到）；真机 v0.13.4 已确认 `code=0`→闪退、`code=-4`→留存，守卫生效 | diag(12)：`launch … engine=deck code=-4` |
 | v0.13.6 | 守卫加模块校验：`*.patched.bin` 必须是 ELF64/aarch64，否则不予启动（避免 `load_modules` 里 `die()`）；文档补包布局 v2；附负向测试包 | 待真机：`[RED] not an ELF64 aarch64 module: …/fake.patched.bin` |
+| v0.13.7 | 修 D16：`.nxpack` 内容在 `payload/` 下，而上游按包根找 `profile.tsv`/`mods/`，导致守卫永远报「no profile.tsv」；适配层检测 `<root>/payload` 并把 dm 的根指向它 | 待真机：换成带 profile 的包后应报模块不是 ELF |
 
 ## 3. 缺陷与修复记录
 

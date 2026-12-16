@@ -41,6 +41,7 @@ static char      g_temp[1024];
 static char      g_files[1024];
 static char      g_cache[1024];
 static char      g_title[64];
+static char      g_base[1024];         /* <root>/payload when the pack keeps its files there */
 static FILE     *g_log;
 
 /* deck.log beside the other engine logs: <files>/logs/deck.log */
@@ -77,8 +78,8 @@ static void copy_str(char *dst, size_t cap, const char *src) {
 static void *guest_main(void *arg) {
     (void)arg;
     /* Runs the rewritten modules under the dm HLE host until the game returns. */
-    dlog("guest: entering dm_ohos_game_start root=%s save=%s temp=%s", g_root, g_save, g_temp);
-    dm_ohos_game_start(g_root, g_save, g_temp);
+    dlog("guest: entering dm_ohos_game_start root=%s save=%s temp=%s", g_base, g_save, g_temp);
+    dm_ohos_game_start(g_base, g_save, g_temp);
     dlog("guest: dm_ohos_game_start returned");
     __atomic_store_n(&g_running, 0, __ATOMIC_RELEASE);
     return NULL;
@@ -148,7 +149,13 @@ static int deck_start(const NxSessionConfig *s, void *native_window) {
     open_log();
 
     copy_str(g_root, sizeof g_root, s->game_root);
-    if (!pack_ready(g_root)) return NX_ERR_ENGINE;
+    /* .nxpack keeps its files under payload/; upstream dm expects them at the pack root. */
+    {
+        struct stat st;
+        snprintf(g_base, sizeof g_base, "%s/payload", g_root);
+        if (stat(g_base, &st) != 0 || !S_ISDIR(st.st_mode)) copy_str(g_base, sizeof g_base, g_root);
+    }
+    if (!pack_ready(g_base)) return NX_ERR_ENGINE;
     copy_str(g_title, sizeof g_title, s->title_id ? s->title_id : "unknown");
 
     /* Save and temp live under the game root, so the platform snapshot of games/<id>/saves covers them. */

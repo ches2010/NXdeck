@@ -106,3 +106,5 @@ NXdeck 壳（ArkTS，不变）
 对应 `.nxpack` 的 `payload/`：`payload/profile.tsv`、`payload/mods/…`、`payload/RomFS/…`。
 适配层在 `start()` 前检查 profile 与模块：模块必须通过 ELF64/aarch64 头校验，否则返回 `-4` 并写 `deck.log`，
 避免把无效模块交给上游 `load_modules`（那里失败会 `die()` 掉整个进程）。
+
+> 注：`.nxpack` 把内容放在 `payload/` 下，而上游按包根读取；适配层检测到 `<root>/payload` 会把 dm 的根指向它，所以包里保持 `payload/profile.tsv`、`payload/mods/…` 即可。
