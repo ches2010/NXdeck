@@ -30,6 +30,7 @@ static void* g_engine_handle = nullptr;
 static std::string g_engines_dir;   // <files>/engines: user-supplied engine .so
 
 static const char* kCandidates[] = {
+    "libnxdeckengine.so",   /* NXdeck engine: upstream dm HLE host + our adapter */
     "libS2AEngine.so",
     "libnxengine.so",
     "libnxvkengine.so",

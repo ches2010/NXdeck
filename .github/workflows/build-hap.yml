@@ -43,6 +43,26 @@ jobs:
           command -v hvigorw && hvigorw -v || true
           command -v ohpm && ohpm -v || true
 
+      - name: Build compatibility engine (upstream dm + NXdeck adapter)
+        continue-on-error: true
+        env:
+          GLSLC: /usr/bin/glslc
+          UPSTREAM_SHA: c102917cbd0fa1f8a3bc815914b293dedd550e0b
+        run: |
+          set -o pipefail
+          sudo apt-get install -y glslc
+          mkdir -p upstream && cd upstream
+          git init -q .
+          git remote add origin https://github.com/hashiqi12138/nxnative.git
+          git fetch -q --depth 1 origin "$UPSTREAM_SHA"
+          git checkout -q FETCH_HEAD
+          cp ../engine-adapter/nxdeck_dm_adapter.c dm/ohos/
+          cp ../entry/src/main/cpp/nx_engine_api.h dm/ohos/
+          python3 dm/ohos/build_ohos.py --lib --release --sdk "$OHOS_NDK_HOME" --out "$PWD/out" 2>&1 | tail -30
+          mkdir -p ../entry/libs/arm64-v8a
+          cp out/libdmhost.so ../entry/libs/arm64-v8a/libnxdeckengine.so
+          ls -la ../entry/libs/arm64-v8a/
+
       - name: Install dependencies with ohpm
         run: ohpm install --all
 
