@@ -1,7 +1,7 @@
 name: Probe upstream dmhost build
 
-# 只验证「能不能在 CI 的鸿蒙工具链下编出 libdmhost.so」，不产出 HAP、不影响主构建。
-# 手动触发；成功后我们再把产物接进 engine-adapter。
+# 验证「上游 dm 能不能在我们的鸿蒙工具链下编成 NXdeck 引擎」。
+# 只产出 .so 与日志，不打包 HAP、不影响主构建；手动触发。
 on:
   workflow_dispatch:
     inputs:
@@ -48,61 +48,74 @@ jobs:
           git checkout -q FETCH_HEAD
           echo "upstream head: $(git rev-parse HEAD)"
           du -sh . || true
-          ls dm | head -30
 
       - name: Locate OHOS SDK
         id: sdk
         run: |
           echo "HOS_SDK_HOME=$HOS_SDK_HOME"
           echo "OHOS_NDK_HOME=$OHOS_NDK_HOME"
-          for c in "$HOS_SDK_HOME" "$OHOS_NDK_HOME" "$DEVECO_SDK_HOME"; do
-            [ -n "$c" ] && echo "candidate: $c" && ls "$c" 2>/dev/null | head
-          done
           sdk=""
           for c in "$HOS_SDK_HOME" "$OHOS_NDK_HOME" "$DEVECO_SDK_HOME"; do
             if [ -n "$c" ] && [ -x "$c/native/llvm/bin/clang" ]; then sdk="$c"; break; fi
             if [ -n "$c" ] && [ -x "$c/openharmony/native/llvm/bin/clang" ]; then sdk="$c/openharmony"; break; fi
           done
-          if [ -z "$sdk" ]; then
-            sdk="$(dirname "$(dirname "$(dirname "$(command -v clang)")")")"
-          fi
           echo "using sdk: $sdk"
           [ -x "$sdk/native/llvm/bin/clang" ] || { echo "no clang under $sdk" >&2; exit 1; }
           echo "sdk=$sdk" >> "$GITHUB_OUTPUT"
 
-      - name: Build libdmhost.so
+      - name: Build libdmhost.so (upstream, untouched)
         env:
           GLSLC: /usr/bin/glslc
         run: |
+          set -o pipefail
           cd upstream
           python3 dm/ohos/build_ohos.py --lib --sdk "${{ steps.sdk.outputs.sdk }}" --out "$PWD/out" \
-            ${{ (github.event.inputs.release == 'false') && '' || '--release' }} 2>&1 | tee "$PWD/build.log" | tail -80
+            ${{ (github.event.inputs.release == 'false') && '' || '--release' }} 2>&1 | tee "$PWD/build-plain.log" | tail -40
+          f="$(find out -name 'libdmhost.so' | head -n 1)"
+          echo "plain lib: $f ($(stat -c%s "$f") bytes)"
 
-      - name: Inspect result
+      - name: Inject NXdeck adapter
+        run: |
+          cp engine-adapter/nxdeck_dm_adapter.c upstream/dm/ohos/
+          cp entry/src/main/cpp/nx_engine_api.h upstream/dm/ohos/
+          ls -la upstream/dm/ohos/nxdeck_dm_adapter.c upstream/dm/ohos/nx_engine_api.h
+
+      - name: Build libnxdeckengine.so (upstream + adapter)
+        env:
+          GLSLC: /usr/bin/glslc
+        run: |
+          set -o pipefail
+          cd upstream
+          python3 dm/ohos/build_ohos.py --lib --sdk "${{ steps.sdk.outputs.sdk }}" --out "$PWD/out-engine" \
+            ${{ (github.event.inputs.release == 'false') && '' || '--release' }} 2>&1 | tee "$PWD/build-engine.log" | tail -60
+
+      - name: Verify exports
         run: |
           cd upstream
-          ls -la out || true
-          f="$(find out -name 'libdmhost.so' | head -n 1)"
-          if [ -z "$f" ]; then echo "no libdmhost.so" >&2; exit 1; fi
-          echo "lib: $f ($(stat -c%s "$f") bytes)"
-          file "$f"
-          "${{ steps.sdk.outputs.sdk }}/native/llvm/bin/llvm-readelf" -h "$f" | head -20 || readelf -h "$f" | head -20
-          "${{ steps.sdk.outputs.sdk }}/native/llvm/bin/llvm-readelf" --dyn-syms "$f" | wc -l || true
-          cp "$f" "$GITHUB_WORKSPACE/libdmhost.so"
+          f="$(find out-engine -name 'libdmhost.so' | head -n 1)"
+          if [ -z "$f" ]; then echo "no library built" >&2; exit 1; fi
+          echo "engine lib: $f ($(stat -c%s "$f") bytes)"
+          readelf="${{ steps.sdk.outputs.sdk }}/native/llvm/bin/llvm-readelf"
+          "$readelf" -h "$f" | sed -n '1,12p'
+          echo "--- exported NXdeck symbols ---"
+          "$readelf" --dyn-syms "$f" | grep -E 'nx_engine_' || { echo "nx_engine_* not exported" >&2; exit 1; }
+          cp "$f" "$GITHUB_WORKSPACE/libnxdeckengine.so"
 
-      - name: Upload libdmhost
+      - name: Upload engine library
         uses: actions/upload-artifact@v4
         with:
-          name: libdmhost-ohos
-          path: libdmhost.so
+          name: libnxdeckengine-ohos
+          path: libnxdeckengine.so
           if-no-files-found: error
           retention-days: 14
 
-      - name: Upload build log on failure
+      - name: Upload logs on failure
         if: failure()
         uses: actions/upload-artifact@v4
         with:
-          name: build-log
-          path: upstream/build.log
+          name: build-logs
+          path: |
+            upstream/build-plain.log
+            upstream/build-engine.log
           if-no-files-found: ignore
           retention-days: 7
