@@ -11,6 +11,7 @@
 //   dm_ohos_front_surface_lost()          drops the swapchain built on that surface
 //   dm_ohos_prepare_exit(why)             flushes host state and drains graphics before teardown
 
+#include <dirent.h>
 #include <stdarg.h>
 #include <stdint.h>
 #include <stdio.h>
@@ -93,12 +94,42 @@ static int deck_init(const NxEngineConfig *cfg) {
     return NX_OK;
 }
 
+/* Upstream's runtime host calls die() (which ends the process) when the pack has no
+ * profile.tsv or no rewritten module. Check first so the shell gets -4, not a crash. */
+static int pack_ready(const char *root) {
+    char p[1200];
+    struct stat st;
+    snprintf(p, sizeof p, "%s/profile.tsv", root);
+    if (stat(p, &st) || !S_ISREG(st.st_mode) || st.st_size <= 0) {
+        dlog("[RED] no profile.tsv under %s (a runtime build needs the pack's table)", root);
+        return 0;
+    }
+    int n = 0;
+    snprintf(p, sizeof p, "%s/mods", root);
+    DIR *d = opendir(p);
+    if (d != NULL) {
+        struct dirent *e;
+        while ((e = readdir(d)) != NULL) {
+            size_t l = strlen(e->d_name);
+            if (l > 12 && strcmp(e->d_name + l - 12, ".patched.bin") == 0) n++;
+        }
+        closedir(d);
+    }
+    if (n == 0) {
+        dlog("[RED] no *.patched.bin under %s/mods", root);
+        return 0;
+    }
+    dlog("pack: profile.tsv ok, %d module(s)", n);
+    return 1;
+}
+
 static int deck_start(const NxSessionConfig *s, void *native_window) {
     if (!s || !s->game_root || !*s->game_root) return NX_ERR_BAD_ARGS;
     if (__atomic_load_n(&g_running, __ATOMIC_ACQUIRE)) return NX_ERR_ENGINE;   /* one session at a time */
     open_log();
 
     copy_str(g_root, sizeof g_root, s->game_root);
+    if (!pack_ready(g_root)) return NX_ERR_ENGINE;
     copy_str(g_title, sizeof g_title, s->title_id ? s->title_id : "unknown");
 
     /* Save and temp live under the game root, so the platform snapshot of games/<id>/saves covers them. */

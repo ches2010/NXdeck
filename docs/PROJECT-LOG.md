@@ -57,6 +57,7 @@
 | v0.13.1 | 适配层加 `deck.log`（init/start/guest/stop/shutdown 全程落盘）+ 版本串 0.1.1；测试包生成器补 `mods/`、`RomFS/` 骨架 | 待真机：装包后 `logs/deck.log` 应出现 `start: title=… root=…` |
 | v0.13.2 | 修 D13：适配层把 `OHNativeWindow` 误写成 `OH_NativeWindow` 致引擎编译失败，而 `continue-on-error` 让 v0.13.1 静默退化为无引擎 HAP；改为构建即校验 `.so` 存在且导出 `nx_engine_get_api`，失败即红 | 待验证：HAP 内应含 3.4 MB 引擎库 |
 | v0.13.3 | 校验步骤 `llvm-readelf \| grep -q` 在 `pipefail` 下被 SIGPIPE 判死（exit 74），改为先落文件再 grep | run #90：`compiled 335 sources, 0 failed`、`stripped … 3402 KB`，失败只在校验 |
+| v0.13.4 | 修 D15：空包启动时上游 `host_preload` 走 `die("[RED] game profile missing")`，`die()` 结束整个进程→闪退；适配层先查 `profile.tsv` 与 `mods/*.patched.bin`，缺则记 `deck.log` 并返回 `-4`，把崩溃变成可读错误 | 待真机：应见「引擎启动失败」而非闪退，`deck.log` 有 `[RED] no profile.tsv …` |
 
 ## 3. 缺陷与修复记录
 
