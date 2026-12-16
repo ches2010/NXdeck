@@ -45,6 +45,7 @@ NXDeck/
 - `docs/PROJECT-LOG.md` —— 工程日志：版本时间线、12 条缺陷的根因与修复、8 项关键决策、CI 统计。
 - `docs/ACCEPTANCE.md` —— 阶段性验收：**以《NXdeck 技术方案书》v1.0 为唯一基准**，按 §2–§13 与 D1–D8 逐条判定，超出/偏离项以 CR-1…CR-7 变更单登记，未达成项列 N1–N7。
 - `docs/ENGINE-BUILD-PLAN.md` —— 自研兼容引擎构建技术方案 v1.0（不等上游；架构、HLE/TLS/NVN/着色器、E0–E6 闸门与工作量估算）。
+- `docs/ECOSYSTEM-SURVEY.md` —— 生态检索：nxnative / nxohos / dontstarve-harmony 等已有实现与许可、可复用面、三条路线取舍（2026-12-16）。
 
 ## 验证矩阵（真机，HarmonyOS 7.0.0 / API 26，Maleoon 920）
 

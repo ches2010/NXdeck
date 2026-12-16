@@ -52,6 +52,7 @@
 | v0.11.3（工具/数据） | `make_nxpack.py` 支持自定义 titleId/name/engine；交付三份带图标测试包（nxdemo/vkdemo/aottest） | 仅工具与文档，HAP 不变 |
 | v0.11.4（工具/文档） | N2 准入闸门：`tools/inspect_engine.py` 静态检查 ELF/导出符号/W^X，已用 HAP 内 4 个 `.so` 自测（3 READY、nxhost REJECT） | 仅工具与文档，HAP 不变 |
 | v0.12.0（文档） | 自研兼容引擎构建技术方案 v1.0（`docs/ENGINE-BUILD-PLAN.md`）：架构、HLE/线程/TLS/内存/NVN/着色器设计，E0–E6 闸门，30–50 人月估算 | 仅文档，HAP 不变 |
+| v0.12.1（文档） | 生态检索：确认 nxnative(MIT,17.7k★)、鸿蒙分支、nxohos、dontstarve-harmony 已实现 NSO 重写+HLE+NVN→Vulkan；提出复用路线 A/B/C | 仅文档，HAP 不变 |
 
 ## 3. 缺陷与修复记录
 
